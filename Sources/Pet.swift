@@ -54,6 +54,8 @@ struct Look: Equatable {
     var rgb = 0xFFFFFF
 
     var color: NSColor { Self.color(rgb) }
+    /// The off-white behind the adoption window and the installer.
+    static let paper = color(0xFAF6EE)
     /// A pale glow for black pets and a shadow for the rest, so they are visible on any background.
     var shadow: CGColor { rgb == Self.black ? .white : .black }
 
@@ -127,4 +129,8 @@ struct Pet: Equatable {
         }
         for key in ["pet", "catColor", "perched", "perchOrigin"] { d.removeObject(forKey: key) }
     }
+}
+
+extension NSFont {
+    static func futura(_ size: CGFloat) -> NSFont { NSFont(name: "Futura-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium) }
 }

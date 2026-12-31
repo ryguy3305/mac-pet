@@ -16,6 +16,7 @@ final class Hop {
     /// 1 faces left, as drawn; -1 faces right.
     private let heading: CGFloat
     private let onHome: () -> Void
+    private var arrived = false, turnedBack = false
     private var waiting = false
     /// What to do on arrival, if that was decided on the way.
     private var next: (() -> Void)?
@@ -51,7 +52,9 @@ final class Hop {
         window.setFrame(frame, display: false)
         spot = place(for: target)
         window.orderFrontRegardless()
-        travel(from: home, to: spot, facing: heading, leavingHome: true) { [self] in
+        travel(stops(from: home, to: spot), facing: heading, scale: small, to: 1) { [self] in
+            if turnedBack { return }
+            arrived = true
             if let next { next() } else { wait() }
         }
     }
@@ -107,9 +110,15 @@ final class Hop {
         }
     }
 
-    /// Called off: lowers his paw and goes home.
+    /// Called off: lowers his paw and goes home, or turns around on the spot if he is still on his way.
     func leave() {
-        decide { [self] in goHome() }
+        if arrived { return decide { [self] in goHome() } }
+        guard !decided else { return }
+        decided = true
+        turnedBack = true
+        let now = cat.layer.presentation()
+        travel(stops(from: now?.position ?? home, to: home, returning: true), facing: -heading,
+               scale: now?.transform.m22 ?? small, to: small, airborne: true, then: finish)
     }
 
     /// The first decision stands.
@@ -125,47 +134,57 @@ final class Hop {
 
     private func goHome() {
         cat.act([(0, cat.pose), (1, .crouch)], 0.12) { [self] in
-            travel(from: cat.layer.position, to: home, facing: -heading, leavingHome: false) { [self] in
-                window.orderOut(nil)
-                next = nil
-                onHome()
-            }
+            travel(stops(from: cat.layer.position, to: home), facing: -heading, scale: 1, to: small, then: finish)
         }
     }
 
+    private func finish() {
+        window.orderOut(nil)
+        next = nil
+        onHome()
+    }
+
     /// From the menu bar: drop below it, bound along, then spring up to the x. From a perch: straight there.
-    private func stops(from a: CGPoint, to b: CGPoint) -> [CGPoint] {
-        let ground = min(a.y, b.y) - 65
+    /// `returning` is from somewhere along the way, which may be close to home or already on the ground.
+    private func stops(from a: CGPoint, to b: CGPoint, returning: Bool = false) -> [CGPoint] {
+        let ground = returning ? min(a.y, b.y - 65) : min(a.y, b.y) - 65
         let distance = perched ? hypot(b.x - a.x, b.y - a.y) : abs(b.x - a.x)
-        let bounds = max(1, min(3, Int(distance / 260)))
-        return [a] + (1...bounds).map { i in
-            let t = CGFloat(i) / CGFloat(bounds + 1)
+        let bounds = max(returning ? 0 : 1, min(3, Int(distance / 260)))
+        return [a] + (0..<bounds).map { i in
+            let t = CGFloat(i + 1) / CGFloat(bounds + 1)
             return CGPoint(x: a.x + (b.x - a.x) * t, y: perched ? a.y + (b.y - a.y) * t : ground)
         } + [b]
     }
 
-    private func travel(from start: CGPoint, to end: CGPoint, facing: CGFloat, leavingHome: Bool, then: @escaping () -> Void) {
-        let points = stops(from: start, to: end)
+    /// Hops from point to point, changing size in the first hop and the last. If `airborne`, the first has no run-up.
+    private func travel(_ points: [CGPoint], facing: CGFloat, scale first: CGFloat, to last: CGFloat,
+                        airborne: Bool = false, then: @escaping () -> Void) {
         let hops = points.count - 1, steps = 24
         var path: [CGPoint] = [], sizes: [CATransform3D] = []
         for h in 0..<hops {
             let a = points[h], b = points[h + 1]
-            // He grows as he leaves the menu bar, and shrinks as he climbs back in.
-            let resizing = leavingHome ? h == 0 : h == hops - 1
+            let from = h == 0 ? first : 1, to = h == hops - 1 ? last : 1
             for i in (h == 0 ? 0 : 1)...steps {
                 let t = CGFloat(i) / CGFloat(steps)
                 let air = max(0, (t - Pose.takeoff) / (1 - Pose.takeoff))
                 path.append(CGPoint(x: a.x + (b.x - a.x) * air, y: a.y + (b.y - a.y) * air + 30 * 4 * air * (1 - air)))
-                let grown = resizing ? small + (1 - small) * (leavingHome ? air : 1 - air) : 1
+                let grown = from + (to - from) * air
                 sizes.append(CATransform3DMakeScale(facing * grown, grown, 1))
             }
+        }
+        var images = (0..<hops).flatMap { _ in hopFrames }
+        var duration = Self.hopTime * Double(hops)
+        if airborne {
+            path.removeFirst(Int(Pose.takeoff * CGFloat(steps)))
+            sizes.removeFirst(Int(Pose.takeoff * CGFloat(steps)))
+            images.removeFirst(Int(Pose.takeoff * CGFloat(hopFrames.count)))
+            duration -= Self.hopTime * Double(Pose.takeoff)
         }
         let move = CAKeyframeAnimation(keyPath: "position")
         move.values = path.map { NSValue(point: $0) }
         let resize = CAKeyframeAnimation(keyPath: "transform")
         resize.values = sizes.map { NSValue(caTransform3D: $0) }
-        let images = (0..<hops).flatMap { _ in hopFrames }
-        cat.play([move, resize, cat.flipbook(images)], Self.hopTime * Double(hops), endingIn: .crouch, then) {
+        cat.play([move, resize, cat.flipbook(images)], duration, endingIn: .crouch, then) {
             cat.layer.position = path.last!
             cat.layer.transform = sizes.last!
             cat.layer.contents = images.last

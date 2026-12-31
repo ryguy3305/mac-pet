@@ -34,6 +34,117 @@ enum PetArt {
         render(size) { draw(pose, look, in: $0) }
     }
 
+    /// A still portrait, sitting and seen from the front. One smooth outline, since the joints of the hopping version
+    /// show when it is large. `wag` turns the tail, in radians. `solid` fills in the eyes and gaps, to put behind
+    /// another as an outline. The feet are at `portraitFeet`, as fractions of the size.
+    static func portrait(_ look: Look, size: CGFloat, wag: CGFloat = 0, blinking: Bool = false, solid: Bool = false) -> NSImage {
+        render(size) { context in
+            keepsCutOuts = !solid
+            defer { keepsCutOuts = true }
+            context.scaleBy(x: 100 / 130, y: 100 / 130)
+            context.translateBy(x: 130 * portraitFeet.x, y: 130 * portraitFeet.y)
+            look.color.set()
+
+            context.saveGState()
+            context.translateBy(x: 16, y: 8)
+            context.rotate(by: wag)
+            context.translateBy(x: -16, y: -8)
+            let tail = NSBezierPath()
+            tail.lineCapStyle = .round
+            switch look.species {
+            case .cat:
+                tail.lineWidth = 9
+                tail.move(to: NSPoint(x: 18, y: 6))
+                tail.curve(to: NSPoint(x: 47, y: 33), controlPoint1: NSPoint(x: 44, y: 2), controlPoint2: NSPoint(x: 51, y: 17))
+                tail.stroke()
+            case .dog:
+                tail.lineWidth = 12
+                tail.move(to: NSPoint(x: 18, y: 10))
+                tail.curve(to: NSPoint(x: 42, y: 33), controlPoint1: NSPoint(x: 34, y: 8), controlPoint2: NSPoint(x: 41, y: 18))
+                tail.stroke()
+            case .bunny:
+                oval(32, 13, 24, 24).fill()
+            case .fox:
+                tail.move(to: NSPoint(x: 8, y: 1))
+                tail.curve(to: NSPoint(x: 49, y: 57), controlPoint1: NSPoint(x: 56, y: -5), controlPoint2: NSPoint(x: 72, y: 24))
+                tail.curve(to: NSPoint(x: 8, y: 20), controlPoint1: NSPoint(x: 45, y: 38), controlPoint2: NSPoint(x: 30, y: 34))
+                tail.fill()
+            }
+            context.restoreGState()
+
+            let body = NSBezierPath()
+            body.move(to: NSPoint(x: 0, y: 61))
+            for m in [1.0, -1] {
+                let side = [NSPoint(x: 17 * m, y: 61), NSPoint(x: 29 * m, y: 35), NSPoint(x: 29 * m, y: 14)]
+                let foot = [NSPoint(x: 29 * m, y: 4), NSPoint(x: 24 * m, y: 0), NSPoint(x: 17 * m, y: 0)]
+                if m > 0 {
+                    body.curve(to: side[2], controlPoint1: side[0], controlPoint2: side[1])
+                    body.curve(to: foot[2], controlPoint1: foot[0], controlPoint2: foot[1])
+                } else {
+                    body.line(to: foot[2])
+                    body.curve(to: side[2], controlPoint1: foot[1], controlPoint2: foot[0])
+                    body.curve(to: NSPoint(x: 0, y: 61), controlPoint1: side[1], controlPoint2: side[0])
+                }
+            }
+            // Tails that lie against the body need a gap to tell them apart.
+            if look.species == .bunny || look.species == .fox {
+                body.lineWidth = 6
+                erase { body.stroke() }
+            }
+            look.color.set()
+            body.fill()
+            let legs = NSBezierPath()
+            legs.lineWidth = 2.8
+            legs.lineCapStyle = .round
+            legs.move(to: NSPoint(x: 0, y: -2))
+            legs.line(to: NSPoint(x: 0, y: 17))
+            erase { legs.stroke() }
+
+            context.translateBy(x: -50, y: 42 - look.species.head.minY)
+            drawHead(look, eye: 10, closed: blinking, gap: 5.6)
+        }
+    }
+    /// Adrift like a starfish, as smooth as the portrait. `wave` moves the arms and legs, from -1 to 1.
+    static func floating(_ look: Look, size: CGFloat, wave: CGFloat = 0) -> NSImage {
+        render(size) { context in
+            context.scaleBy(x: 100 / 170, y: 100 / 170)
+            context.translateBy(x: 85, y: 72)
+            look.color.set()
+            func line(_ a: NSPoint, _ bend: NSPoint, _ b: NSPoint, _ width: CGFloat) {
+                let p = NSBezierPath()
+                p.move(to: a)
+                p.curve(to: b, controlPoint1: bend, controlPoint2: bend)
+                p.lineWidth = width
+                p.lineCapStyle = .round
+                p.stroke()
+            }
+            switch look.species {
+            case .cat: line(NSPoint(x: 8, y: -24), NSPoint(x: 44, y: -34), NSPoint(x: 52, y: -8 + 4 * wave), 9)
+            case .dog: line(NSPoint(x: 8, y: -22), NSPoint(x: 36, y: -28), NSPoint(x: 45, y: -9 + 5 * wave), 12)
+            case .bunny: oval(25, -20, 22, 22).fill()
+            case .fox:
+                let brush = NSBezierPath()
+                brush.move(to: NSPoint(x: 6, y: -30))
+                brush.curve(to: NSPoint(x: 62, y: 2 + 4 * wave), controlPoint1: NSPoint(x: 40, y: -44), controlPoint2: NSPoint(x: 64, y: -28))
+                brush.curve(to: NSPoint(x: 6, y: -14), controlPoint1: NSPoint(x: 48, y: -8), controlPoint2: NSPoint(x: 28, y: -8))
+                brush.fill()
+            }
+            for m in [-1.0, 1] {
+                line(NSPoint(x: 7 * m, y: 5), NSPoint(x: 26 * m, y: 8 + 2 * wave), NSPoint(x: 45 * m, y: 17 + 7 * wave), 15)
+                line(NSPoint(x: 9 * m, y: -26), NSPoint(x: 20 * m, y: -38), NSPoint(x: (31 - 3 * wave) * m, y: -53 - 2 * wave), 16)
+            }
+            let body = NSBezierPath()
+            body.move(to: NSPoint(x: 0, y: 22))
+            body.curve(to: NSPoint(x: 19, y: -20), controlPoint1: NSPoint(x: 13, y: 22), controlPoint2: NSPoint(x: 19, y: -2))
+            body.curve(to: NSPoint(x: -19, y: -20), controlPoint1: NSPoint(x: 19, y: -42), controlPoint2: NSPoint(x: -19, y: -42))
+            body.curve(to: NSPoint(x: 0, y: 22), controlPoint1: NSPoint(x: -19, y: -2), controlPoint2: NSPoint(x: -13, y: 22))
+            body.fill()
+            context.translateBy(x: -50, y: 12 - look.species.head.minY)
+            drawHead(look, eye: 11, closed: false, gap: 5.6)
+        }
+    }
+    static let portraitFeet = CGPoint(x: 0.47, y: 0.02)
+
     /// The same as pixels, for animation frames. Skips NSImage, which keeps extra copies around.
     static func frame(_ pose: Pose, look: Look, size: CGFloat, scale: CGFloat) -> CGImage? {
         let side = Int(size * scale)
@@ -194,7 +305,10 @@ enum PetArt {
         NSBezierPath(ovalIn: NSRect(x: x - w / 2, y: y - h / 2, width: w, height: h))
     }
 
+    private static var keepsCutOuts = true
+
     private static func erase(_ draw: () -> Void) {
+        guard keepsCutOuts else { return }
         let context = NSGraphicsContext.current
         context?.compositingOperation = .clear
         draw()
