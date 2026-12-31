@@ -57,8 +57,9 @@ struct FrontApp {
     let bundleID: String
     let ax: AXUIElement
 
-    static let firefox = "org.mozilla.firefox", chrome = "com.google.Chrome"
-    var isBrowser: Bool { bundleID == Self.firefox || bundleID == Self.chrome }
+    static let firefox = "org.mozilla.firefox", chrome = "com.google.Chrome", safari = "com.apple.Safari"
+    var isSafari: Bool { bundleID == Self.safari }
+    var isBrowser: Bool { bundleID == Self.firefox || bundleID == Self.chrome || isSafari }
 
     init?(_ app: NSRunningApplication?) {
         guard let app, let id = app.bundleIdentifier else { return nil }
@@ -86,7 +87,8 @@ struct FrontApp {
 
     private func url(of window: AXUIElement) -> String? {
         if let doc = window.attr("AXDocument") as? String, !doc.isEmpty { return doc }
-        guard bundleID == Self.firefox else { return nil }
+        // Not from Safari's address box, which also holds whatever is being typed.
+        guard bundleID == Self.firefox || isSafari else { return nil }
         let page = window.find { _, role in role == "AXWebArea" }
         return (page?.attr("AXURL") as? URL)?.absoluteString
     }
@@ -102,17 +104,48 @@ struct FrontApp {
 
     /// What ignoring applies to: the selected tab, or all of a blocked app until it quits.
     /// Nil if the tab can't be found, as when the browser hides its tabs.
+    /// Safari has no tab to give when it is the only one in its window, so there the window stands in for it.
     func ignorable() -> AXUIElement? {
-        isBlockedApp ? ax : window.flatMap(selectedTab)
+        isBlockedApp ? ax : window.flatMap { selectedTab(in: $0) ?? (isSafari ? $0 : nil) }
+    }
+
+    /// Keeps track of an ignored Safari tab as its window goes from one tab to several and back.
+    /// Nil once the tab has been closed.
+    func following(_ tab: AXUIElement, ignoring entry: String) -> AXUIElement? {
+        guard isSafari, !isBlockedApp, let window else { return tab.isGone ? nil : tab }
+        let first = window.find { e, role in role == "AXRadioButton" && e.attr("AXSubrole") as? String == "AXTabButton" }
+        if CFEqual(tab, window) { return first ?? tab } // new tabs open after it
+        guard tab.isGone else { return tab }
+        // Down to one tab. If it shows the ignored site, it is the ignored one: the pets close any other.
+        guard first == nil, let url = url(of: window), let match = Blocklist.match(url: url, in: Blocklist.sites) else { return nil }
+        return Blocklist.family(match) == entry ? window : nil
+    }
+
+    /// Something that closes a tab or window when pressed, and where its x is.
+    struct Closer {
+        let element: AXUIElement, action: String, center: CGPoint?
+        init(_ element: AXUIElement, action: String = kAXPressAction, center: CGPoint? = nil) {
+            self.element = element
+            self.action = action
+            self.center = center ?? element.center
+        }
+        func press() -> Bool { AXUIElementPerformAction(element, action as CFString) == .success }
     }
 
     /// The x to press: the selected tab's in a browser, otherwise the window's red button.
-    func closeButton() -> AXUIElement? {
+    func closeButton() -> Closer? {
         guard let window else { return nil }
-        guard !isBlockedApp else { return window.element("AXCloseButton") }
+        guard !isBlockedApp else { return window.element("AXCloseButton").map { Closer($0) } }
         let tab = selectedTab(in: window)
+        if isSafari {
+            // Its x only shows under the mouse, at the left end of the tab, but the tab can close itself.
+            var names: CFArray?
+            guard let tab, AXUIElementCopyActionNames(tab, &names) == .success,
+                  let close = (names as? [String])?.first(where: { $0.hasPrefix("Name:close tab") }) else { return nil }
+            return Closer(tab, action: close, center: tab.frame.map { CGPoint(x: $0.minX + 16, y: $0.midY) })
+        }
         // A tab can also hold a mute button; the x is the rightmost one.
-        return tab?.children.filter { $0.role == "AXButton" }.max { ($0.center?.x ?? 0) < ($1.center?.x ?? 0) }
+        return tab?.children.filter { $0.role == "AXButton" }.max { ($0.center?.x ?? 0) < ($1.center?.x ?? 0) }.map { Closer($0) }
     }
 
     /// Fallback when there is no x to press (pinned tabs, for example).

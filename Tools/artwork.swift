@@ -94,6 +94,44 @@ import AppKit
         }
     }
 
+    /// Everyone adrift in space, with a name in the middle. For posts.
+    static func space(_ words: String, over photo: NSImage, credit: String) -> NSBitmapImageRep {
+        let size = CGSize(width: 1600, height: 900)
+        return picture(size, scale: 2) {
+            NSGraphicsContext.current?.imageInterpolation = .high
+            let fill = max(size.width / photo.size.width, size.height / photo.size.height), w = photo.size.width * fill, h = photo.size.height * fill
+            photo.draw(in: NSRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+            let crew: [(Species, Int, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                (.cat, 0xF2A154, 270, 690, 24, 290, 0.4), (.bunny, 0xBBA7E8, 1335, 260, -28, 300, -0.5), (.fox, 0xFFFFFF, 745, 770, 170, 215, 0.2),
+                (.dog, 0xFFFFFF, 235, 235, -140, 270, -0.3), (.fox, 0xF2A154, 1370, 700, 150, 280, 0.6), (.cat, Look.black, 905, 150, -18, 245, -0.6),
+                (.dog, 0xBBA7E8, 545, 140, 62, 195, 0.5), (.bunny, 0x9A9CA8, 1050, 765, 78, 195, 0)]
+            for (species, rgb, x, y, turn, side, wave) in crew {
+                NSGraphicsContext.saveGraphicsState()
+                let place = NSAffineTransform()
+                place.translateX(by: x, yBy: y)
+                place.rotate(byDegrees: turn)
+                place.concat()
+                let pet = picture(CGSize(width: side, height: side), scale: 4) {
+                    PetArt.floating(Look(species: species, rgb: rgb), size: side, wave: wave).draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+                }
+                let glow = NSShadow()
+                glow.shadowColor = NSColor(cgColor: Look(rgb: rgb).shadow)?.withAlphaComponent(0.6)
+                glow.shadowBlurRadius = 24
+                glow.set()
+                NSGraphicsContext.current?.imageInterpolation = .high
+                pet.draw(in: NSRect(x: -side / 2, y: -side / 2, width: side, height: side), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            let small = NSAttributedString(string: credit, attributes: [.font: NSFont.futura(17), .foregroundColor: NSColor.white.withAlphaComponent(0.75)])
+            small.draw(at: NSPoint(x: size.width - small.size().width - 20, y: 14))
+            let dark = NSShadow()
+            dark.shadowColor = NSColor.black.withAlphaComponent(0.75)
+            dark.shadowBlurRadius = 40
+            let text = NSAttributedString(string: words, attributes: [.font: NSFont.futura(190), .foregroundColor: NSColor.white, .shadow: dark])
+            text.draw(at: NSPoint(x: 800 - text.size().width / 2, y: 450 - text.size().height / 2))
+        }
+    }
+
     static func main() throws {
         func save(_ rep: NSBitmapImageRep, _ path: String) throws {
             try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
@@ -102,6 +140,11 @@ import AppKit
             let p = try Process.run(URL(fileURLWithPath: tool), arguments: arguments)
             p.waitUntilExit()
             if p.terminationStatus != 0 { exit(1) }
+        }
+        // artwork <photo> <credit> only draws the pets over that photo.
+        if CommandLine.arguments.count > 2, let photo = NSImage(contentsOfFile: CommandLine.arguments[1]) {
+            for name in ["Mac Pet", "Mac Pets"] { try save(space(name, over: photo, credit: CommandLine.arguments[2]), "build/\(name) in Space.png") }
+            return
         }
         try save(banner(CGSize(width: 1600, height: 640), corner: 40), "assets/banner.png")
         try save(banner(CGSize(width: 1280, height: 640), corner: 0), "assets/social.png")

@@ -2,11 +2,12 @@ import AppKit
 import QuartzCore
 
 /// A little "meow" beside his face: one flat shape with the word cut out. Exists only while it shows.
+/// Lets clicks through unless it has something to do with them.
 final class Bubble {
-    private let window: NSWindow
+    private let window: NSPanel
 
     /// `mouth` is in screen points; `direction` is -1 to sit to its left, 1 to its right.
-    init(_ word: String, look: Look, mouth: CGPoint, direction: CGFloat, catSize: CGFloat, duration: Double) {
+    init(_ word: String, look: Look, mouth: CGPoint, direction: CGFloat, catSize: CGFloat, duration: Double, onClick: (() -> Void)? = nil) {
         let font = NSFont.systemFont(ofSize: max(10, catSize * 0.2), weight: .bold)
         let text = NSAttributedString(string: word, attributes: [.font: font])
         let inner = text.size(), tip = catSize * 0.09, pad: CGFloat = 5
@@ -29,18 +30,20 @@ final class Bubble {
             return true
         }
 
-        window = NSWindow(contentRect: NSRect(x: direction < 0 ? mouth.x - size.width : mouth.x, y: mouth.y - pad,
+        window = NSPanel(contentRect: NSRect(x: direction < 0 ? mouth.x - size.width : mouth.x, y: mouth.y - pad,
                                               width: size.width, height: size.height),
-                          styleMask: .borderless, backing: .buffered, defer: false)
+                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
-        window.ignoresMouseEvents = true
+        window.ignoresMouseEvents = onClick == nil
+        window.hidesOnDeactivate = false
         window.level = .floating
         window.animationBehavior = .none
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-        let view = NSView(frame: NSRect(origin: .zero, size: size))
+        let view = BubbleView(frame: NSRect(origin: .zero, size: size))
+        view.onClick = onClick ?? {}
         view.wantsLayer = true
         window.contentView = view
 
@@ -53,10 +56,17 @@ final class Bubble {
         layer.shadowOpacity = 0.6
         layer.shadowRadius = 2
         layer.shadowOffset = .zero
-        layer.opacity = 0
+        layer.opacity = duration.isFinite ? 0 : 1 // stays until it is let go of
         view.layer?.addSublayer(layer)
         window.orderFrontRegardless()
 
+        guard duration.isFinite else {
+            let appear = CABasicAnimation(keyPath: "opacity")
+            appear.fromValue = 0
+            appear.duration = 0.2
+            layer.add(appear, forKey: "show")
+            return
+        }
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [0, 1, 1, 0]
         fade.keyTimes = [0, NSNumber(value: 0.13 / duration), NSNumber(value: 1 - 0.26 / duration), 1]
@@ -70,4 +80,11 @@ final class Bubble {
     }
 
     deinit { window.orderOut(nil) }
+}
+
+private final class BubbleView: NSView {
+    var onClick = {}
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) { DispatchQueue.main.async(execute: onClick) }
 }

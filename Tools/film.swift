@@ -95,7 +95,7 @@ import AppKit
             }
             tab(240, 262, "Essay draft", active: !feed)
             if open > 0.01 {
-                tab(506, 300 * open, "x.com", active: feed)
+                tab(506, 300 * open, "instagram.com", active: feed)
                 if open > 0.95 {
                     let r: CGFloat = 16 - 4 * pressed
                     ink.withAlphaComponent(0.1 + 0.25 * pressed).setFill()
@@ -112,16 +112,24 @@ import AppKit
             let inside = CGRect(x: page.minX, y: page.minY, width: page.width, height: page.height - 64)
             NSBezierPath(rect: inside).addClip()
             if feed {
-                for i in 0..<9 {
-                    let y = inside.maxY - 250 - CGFloat(i) * 236 + scroll
-                    guard y < inside.maxY, y > inside.minY - 240 else { continue }
-                    let left: CGFloat = 400, tint = [0xCDE9DF, 0xF4C98B, 0xD9CCF4, 0xFBE3A6][i % 4]
+                // Photo posts, one under the other.
+                for i in 0..<5 {
+                    let top = inside.maxY - 34 - CGFloat(i) * 610 + scroll, left: CGFloat = 490, wide: CGFloat = 460
+                    guard top > inside.minY, top - 610 < inside.maxY else { continue }
                     Look.color(0xDAD6CE).setFill()
-                    NSBezierPath(ovalIn: CGRect(x: left, y: y + 150, width: 54, height: 54)).fill()
-                    box(CGRect(x: left + 72, y: y + 182, width: 170, height: 15), 7, Look.color(0xC9C4BA))
-                    box(CGRect(x: left + 72, y: y + 156, width: [430, 350, 480][i % 3], height: 13), 6, Look.color(0xE6E2DA))
-                    box(CGRect(x: left + 72, y: y + 14, width: 520, height: 126), 16, Look.color(tint))
-                    box(CGRect(x: left, y: y - 8, width: 640, height: 2), 0, Look.color(0xEFECE5))
+                    NSBezierPath(ovalIn: CGRect(x: left, y: top - 46, width: 46, height: 46)).fill()
+                    box(CGRect(x: left + 60, y: top - 30, width: 150, height: 14), 7, Look.color(0xC9C4BA))
+                    let photo = CGRect(x: left, y: top - 62 - 430, width: wide, height: 430)
+                    scoped {
+                        NSBezierPath(roundedRect: photo, xRadius: 18, yRadius: 18).addClip()
+                        box(photo, 0, Look.color([0xCDE9DF, 0xD9CCF4, 0xFBE3A6, 0xF4C98B][i % 4]))
+                        Look.color([0xFFF3CF, 0xFFFFFF, 0xFFFFFF, 0xFFF0DC][i % 4]).setFill()
+                        NSBezierPath(ovalIn: CGRect(x: photo.maxX - 150, y: photo.maxY - 150, width: 84, height: 84)).fill()
+                        Look.color([0xA9D6C6, 0xBBA7E8, 0xEDCB74, 0xE5AC62][i % 4]).setFill()
+                        for (x, r) in [(110.0, 170.0), (350, 210)] { NSBezierPath(ovalIn: CGRect(x: photo.minX + x - r, y: photo.minY - r * 1.15, width: r * 2, height: r * 2)).fill() }
+                    }
+                    box(CGRect(x: left, y: photo.minY - 32, width: 300, height: 14), 7, Look.color(0xC9C4BA))
+                    box(CGRect(x: left, y: photo.minY - 58, width: 400, height: 12), 6, Look.color(0xE6E2DA))
                 }
             } else {
                 words("Why I Always Finish on Time", futura(42), at: CGPoint(x: 300, y: 740), ink, .left)
@@ -141,7 +149,7 @@ import AppKit
                 let head = PetArt.icon(.sit, size: 62, species: .cat)
                 NSImage(size: NSSize(width: 62, height: 62), flipped: false) { r in head.draw(in: r); ink.set(); r.fill(using: .sourceAtop); return true }
                     .draw(in: CGRect(x: card.minX + 24, y: -31, width: 62, height: 62))
-                words("Miso is closing x.com", .systemFont(ofSize: 28, weight: .bold), at: CGPoint(x: card.minX + 108, y: 19), ink, .left)
+                words("Miso is closing instagram.com", .systemFont(ofSize: 28, weight: .bold), at: CGPoint(x: card.minX + 108, y: 19), ink, .left)
                 words("Click here or press ⌃Esc to ignore this tab", .systemFont(ofSize: 20.5, weight: .medium), at: CGPoint(x: card.minX + 108, y: -18), ink, .left)
                 let c = CGPoint(x: card.maxX - 56, y: 0)
                 for (part, alpha) in [(1.0, 0.2), (left / seconds, 1)] where part > 0.001 {
@@ -210,7 +218,7 @@ import AppKit
         let feed = t > opened && t < closed
         browser(open: t < closed ? pop(t, opened, 0.25) : 1 - ease(t, closed, closed + 0.16), showing: feed,
                 scroll: 330 * ease(t, 1.1, 2.0) + 300 * ease(t, 2.5, 3.2), pressed: ease(t, hit, hit + 0.06))
-        caption("Open x.com “for one quick thing”…", t, 0.15, 2.35)
+        caption("Open Instagram “for one quick thing”…", t, 0.15, 2.35)
         caption("…and your pet has other plans", t, 2.4, closed + 0.1)
         caption("Back to work.", t, closed + 0.15, length(0))
         notice(t, from: seen, seconds: 3.5, to: hit)

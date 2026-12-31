@@ -29,13 +29,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var farewell: String?
     /// A site ignored in one tab, or a whole app, and until when. `distantFuture` is for as long as it is open.
     private struct Allowance {
-        let entry: String, tab: AXUIElement, until: Date
+        let entry: String
+        var tab: AXUIElement
+        let until: Date
         var isCurrent: Bool { until > Date() }
     }
     private var allowed: [Allowance] = []
     private var breakUntil: Date?
     private var wakeUp: Timer?
     private var lastHome: CGPoint?
+    /// Whether a pet is asking for the permission it needs.
+    private var isAsking = false
 
     private var focus: Bool {
         get { UserDefaults.standard.object(forKey: "focus") as? Bool ?? true }
@@ -59,7 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] _ in self?.refresh() }
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.perches.forEach { $0.place() } }
+        ) { [weak self] _ in
+            self?.perches.forEach { $0.plea = nil; $0.place() }
+            self?.updateIcon()
+        }
         Pet.migrate()
         UserDefaults.standard.removeObject(forKey: "allowed") // from when whole sites were ignored
         updatePets()
@@ -93,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The front window or tab may have changed.
     private func evaluate() {
         guard !missionControl.isOpen else { return }
+        forgetClosedTabs()
         let entry = blockedNow()
         if let warning, warning.entry == entry {
             if let x = watcher.front?.closeButton()?.center { hop?.follow(x) }
@@ -151,6 +159,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return entry
     }
 
+    /// Drops what was ignored in tabs that are gone, but not on the word of a browser that is out of sight:
+    /// Safari's tabs also vanish when only one is left.
+    private func forgetClosedTabs() {
+        allowed = allowed.compactMap { a in
+            var a = a
+            if let front = watcher.front, front.pid == a.tab.pid {
+                guard let tab = front.following(a.tab, ignoring: a.entry) else { return nil }
+                a.tab = tab
+            } else if a.tab.isGone, kill(a.tab.pid, 0) != 0 || NSRunningApplication(processIdentifier: a.tab.pid)?.bundleIdentifier != FrontApp.safari { return nil }
+            return a
+        }
+    }
+
     private func allowance(for entry: String, in app: FrontApp) -> Allowance? {
         let same = allowed.filter { $0.entry == Blocklist.family(entry) && $0.tab.pid == app.pid }
         guard !same.isEmpty else { return nil }
@@ -182,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hop?.strike { [weak self] in
             // Look again: never close something that isn't blocked.
             guard let self, self.blockedNow() == entry, let now = self.watcher.front, now.pid == app.pid else { return }
-            if let x = now.closeButton(), AXUIElementPerformAction(x, kAXPressAction as CFString) == .success { return }
+            if now.closeButton()?.press() == true { return }
             now.sendCommandW()
         }
     }
@@ -203,7 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func scheduleWakeUp() {
         wakeUp?.invalidate()
         wakeUp = nil
-        allowed.removeAll { !$0.isCurrent || $0.tab.isGone }
+        forgetClosedTabs()
+        allowed.removeAll { !$0.isCurrent }
         guard let next = (allowed.map(\.until).filter { $0 != .distantFuture } + [breakUntil].compactMap { $0 }).min() else { return }
         let t = Timer(fire: next.addingTimeInterval(0.5), interval: 0, repeats: false) { [weak self] _ in self?.refresh() }
         t.tolerance = 2
@@ -221,7 +243,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else { button.image = PetArt.paw(size: 18) }
         button.highlight(warning != nil)
         for perch in perches { perch === hopper ? perch.hide() : perch.show(mood) }
-        button.toolTip = warning.map { "Click to ignore \(Self.title(of: $0.entry))" }
+        // Without permission nothing works, and nothing else would say so.
+        let trusted = AXIsProcessTrusted(), asked = isAsking
+        isAsking = !trusted && focus && !onBreak && !pets.isEmpty
+        for perch in perches { perch.plea = isAsking && perch === perches.first ? "I can't close tabs yet, click me!" : nil }
+        if asked, trusted { perches.first?.say("thanks, I'm on it!", for: 3) }
+        button.title = isAsking ? "!" : ""
+        button.imagePosition = isAsking ? .imageLeft : .imageOnly
+        button.font = .systemFont(ofSize: 15, weight: .bold)
+        item.length = isAsking ? 40 : 26
+        button.toolTip = isAsking ? "Mac Pet needs permission to close tabs" : warning.map { "Click to ignore \(Self.title(of: $0.entry))" }
     }
 
     /// Clicking him mid-warning allows the site; returns false if there was no warning.
@@ -266,9 +297,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for pet in pets where pet.hangsOut {
             if let same = old.first(where: { $0.pet == pet && $0.size == petSize }) { perches.append(same); continue }
             let spot = old.first { $0.pet.id == pet.id }?.center ?? pet.spot ?? freeSpot()
-            var perch: Perch!
-            perch = Perch(pet, size: petSize, at: spot, onRest: { pet.spot = $0 }, onClick: { [weak self, unowned perch] view in
-                guard let self, !self.allowIfWarning(perch) else { return }
+            let perch = Perch(pet, size: petSize, at: spot, onRest: { pet.spot = $0 }, onClick: { [weak self] view in
+                guard let self else { return }
+                let perch = self.perches.first { $0.pet.id == pet.id }
+                if self.allowIfWarning(perch) { return }
+                if perch?.plea != nil { return self.openPermissions() }
                 self.makeMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.maxY), in: view)
                 Memory.trimSoon()
             })
@@ -341,7 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        allowed.removeAll { $0.tab.isGone }
+        forgetClosedTabs()
         for (entry, tabs) in Dictionary(grouping: allowed.filter(\.isCurrent), by: \.entry).sorted(by: { $0.key < $1.key }) {
             let until = tabs.map(\.until).max()!
             let i = menu.addItem(withTitle: "Ignoring \(Self.title(of: entry))" + (tabs.count > 1 ? " in \(tabs.count) Tabs" : "") + (until == .distantFuture ? "" : " Until \(Self.clock(until))"), action: #selector(stopIgnoring), keyEquivalent: "")
@@ -357,7 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             i.state = on ? .on : .off
         }
         if !AXIsProcessTrusted() {
-            add("Grant Accessibility Access…", #selector(openPermissions))
+            add("Allow Mac Pet to Close Tabs…", #selector(openPermissions))
             menu.addItem(.separator())
         }
         add("Focus Mode", #selector(toggleFocus), on: focus)

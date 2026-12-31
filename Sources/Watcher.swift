@@ -50,7 +50,10 @@ final class Watcher {
         guard let created else { return }
         let me = Unmanaged.passUnretained(self).toOpaque()
         var ok = true
-        for name in [kAXFocusedWindowChangedNotification, kAXTitleChangedNotification, kAXWindowCreatedNotification] {
+        var names = [kAXFocusedWindowChangedNotification, kAXTitleChangedNotification, kAXWindowCreatedNotification]
+        // Safari says nothing about the title when switching between tabs that share one.
+        if app.isSafari { names.append(kAXFocusedUIElementChangedNotification) }
+        for name in names {
             let r = AXObserverAddNotification(created, app.ax, name as CFString, me)
             if r == .cannotComplete { ok = false }
         }

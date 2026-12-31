@@ -19,7 +19,7 @@
 Adopt a pet. It hangs out on your screen, and when you open a site or app that eats your day, it hops over and closes it for you.
 
 <p align="center">
-  <img src="assets/demo.gif" alt="A tab with x.com opens. An orange cat hops over to it, holds its paw above the close button while a countdown runs, swats the tab shut and hops home." width="800">
+  <img src="assets/demo.gif" alt="A tab with instagram.com opens. An orange cat hops over to it, holds its paw above the close button while a countdown runs, swats the tab shut and hops home." width="800">
 </p>
 
 ## What they do
@@ -28,10 +28,7 @@ Adopt a pet. It hangs out on your screen, and when you open a site or app that e
 | --- | --- |
 | 🐾 **Close distracting tabs** | The nearest pet hops over, holds a paw above the ✕, and swats it when the countdown ends. |
 | ✋ **Listen to you** | Need that tab after all? Click the countdown or press <kbd>⌃</kbd> <kbd>Esc</kbd>. That one tab is ignored until you close it. |
-| 🏠 **Move in** | Adopt up to eight: cat, dog, bunny or fox, in five colors. You pick the names. |
-| 😴 **Hang out** | They groom, stretch, yawn and nap. Pick them up, swing them around, or throw them. |
-| 🪐 **Float** | Open Mission Control and gravity switches off. Close it and they drop. |
-| ☕ **Take breaks** | Pause them for a while from the menu bar, or turn focus mode off. |
+| 🏠 **Keep you company** | Adopt up to eight: cat, dog, bunny or fox, in five colors. You pick the names. |
 
 ## Small on purpose
 
@@ -52,7 +49,7 @@ Adopt a pet. It hangs out on your screen, and when you open a site or app that e
 <details>
 <summary><b>Which browsers work?</b></summary><br>
 
-Tabs are closed in Chrome and Firefox. In any app on your blocklist, the window's close button is pressed.
+Tabs are closed in Safari, Chrome and Firefox. In any app on your blocklist, the window's close button is pressed.
 </details>
 
 <details>

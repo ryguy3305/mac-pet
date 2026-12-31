@@ -16,6 +16,9 @@ final class Perch: NSObject {
     private var mood: PetArt.Mood?
     private var resting = Pose.sit
     private var bubble: Bubble?
+    /// Said for as long as it is set, whenever he is at rest. Clicking the words or the pet does `onClick`.
+    var plea: String? { didSet { if plea != oldValue { bubble = nil; beg() } } }
+    private var onPlea = {}
     /// Adrift while Mission Control is open. `weightless` is what is wanted; `floating` lasts until the landing.
     private var weightless = false
     private var floating = false
@@ -63,6 +66,7 @@ final class Perch: NSObject {
         view.layer?.addSublayer(puppet.layer)
         window.contentView = view
         view.onClick = { [unowned view] in onClick(view) }
+        onPlea = { [unowned view] in onClick(view) }
         view.onLift = { [weak self] in self?.lift() }
         view.onDrop = { [weak self] in self?.held = false; self?.wake() }
         view.onMove = { [weak self] in self?.wake() }
@@ -78,6 +82,7 @@ final class Perch: NSObject {
         settle(from: returning ? .crouch : puppet.pose)
         if returning { window.orderFrontRegardless() }
         if returning, weightless { drift() }
+        beg()
     }
 
     func hide() {
@@ -360,6 +365,7 @@ final class Perch: NSObject {
         let keys: PoseKeys = [(0, start)] + (middle.map { [(0.45, $0)] } ?? []) + [(1, end)]
         puppet.act(keys, mood == .alert ? 0.15 : 0.35)
         if mood == .sit { scheduleFidget() }
+        beg()
     }
 
     private func stopFidgeting() {
@@ -385,12 +391,15 @@ final class Perch: NSObject {
         let head = puppet.pose.head
         let new = Bubble(words, look: pet.look, mouth: CGPoint(x: center.x + facing * (head.x - 71) / 100 * size,
                                                y: center.y + (head.y - 50) / 100 * size),
-                         direction: -facing, catSize: size, duration: duration)
+                         direction: -facing, catSize: size, duration: duration, onClick: duration.isFinite ? nil : onPlea)
         bubble = new
+        guard duration.isFinite else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self, weak new] in
-            if let self, let new, self.bubble === new { self.bubble = nil }
+            if let self, let new, self.bubble === new { self.bubble = nil; self.beg() }
         }
     }
+
+    private func beg() { if let plea, bubble == nil { say(plea, for: .infinity) } }
 
     enum Fidget: CaseIterable { case blink, tail, look, groom, meow, yawn, stretch, shift }
 
