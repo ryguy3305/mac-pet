@@ -75,6 +75,7 @@ final class Perch: NSObject {
         if flight != nil || floating { return } // he reacts once he lands
         settle(from: returning ? .crouch : puppet.pose)
         if returning { window.orderFrontRegardless() }
+        if returning, weightless { drift() }
     }
 
     func hide() {

@@ -28,6 +28,13 @@ struct Pose {
     static let swat = Pose(
         head: p(36, 45), chest: p(44, 29), hip: p(64, 23), nearPaw: p(10, 25), farPaw: p(52, 10),
         knee: p(66, 13), hindPaw: p(59, 9), tailBend: p(86, 20), tailTip: p(92, 40), tilt: 0.1, eye: 11)
+    // Waiting to swat: paw raised over the x, eyes on it.
+    static let hover = Pose(
+        head: p(38, 46), chest: p(45, 30), hip: p(64, 23), nearPaw: p(11, 35), farPaw: p(52, 10),
+        knee: p(66, 13), hindPaw: p(59, 9), tailBend: p(86, 16), tailTip: p(94, 32), eye: 13)
+    static let hoverHigh = Pose(
+        head: p(39, 47), chest: p(46, 31), hip: p(64, 23), nearPaw: p(14, 43), farPaw: p(52, 10),
+        knee: p(66, 13), hindPaw: p(59, 9), tailBend: p(86, 18), tailTip: p(91, 37), tilt: -0.05, eye: 13)
     static let pleased = Pose(
         head: p(41, 46), chest: p(48, 29), hip: p(64, 23), nearPaw: p(39, 9), farPaw: p(53, 10),
         knee: p(66, 13), hindPaw: p(59, 9), tailBend: p(86, 14), tailTip: p(94, 31), tilt: 0.06, eye: 0)

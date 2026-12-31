@@ -11,11 +11,23 @@ extension AXUIElement {
         guard let v = attr(name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
         return (v as! AXUIElement)
     }
+    var pid: pid_t {
+        var pid: pid_t = 0
+        AXUIElementGetPid(self, &pid)
+        return pid
+    }
+    /// Whether it has been closed. A browser that is merely slow to answer doesn't count.
+    var isGone: Bool {
+        var v: CFTypeRef?
+        return kill(pid, 0) != 0 || AXUIElementCopyAttributeValue(self, "AXRole" as CFString, &v) == .invalidUIElement
+    }
     var children: [AXUIElement] { attr("AXChildren") as? [AXUIElement] ?? [] }
     var role: String { attr("AXRole") as? String ?? "" }
 
-    /// Center in Cocoa screen coordinates (AX puts the origin at the top left).
-    var center: CGPoint? {
+    var center: CGPoint? { frame.map { CGPoint(x: $0.midX, y: $0.midY) } }
+
+    /// In Cocoa screen coordinates (AX puts the origin at the top left).
+    var frame: CGRect? {
         guard let p = attr("AXPosition"), let s = attr("AXSize"),
               CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(s) == AXValueGetTypeID(),
               let screen = NSScreen.screens.first else { return nil }
@@ -23,7 +35,7 @@ extension AXUIElement {
         AXValueGetValue(p as! AXValue, .cgPoint, &point)
         AXValueGetValue(s as! AXValue, .cgSize, &size)
         guard size.width > 0 else { return nil }
-        return CGPoint(x: point.x + size.width / 2, y: screen.frame.height - point.y - size.height / 2)
+        return CGRect(x: point.x, y: screen.frame.height - point.y - size.height, width: size.width, height: size.height)
     }
 
     /// Breadth-first search of the browser's own controls. Never enters page content.
@@ -79,13 +91,26 @@ struct FrontApp {
         return (page?.attr("AXURL") as? URL)?.absoluteString
     }
 
+    /// Blocked as a whole, rather than for a site in it.
+    private var isBlockedApp: Bool { !isBrowser || Blocklist.match(app: bundleID, in: Blocklist.apps) != nil }
+
+    private func selectedTab(in window: AXUIElement) -> AXUIElement? {
+        window.find { e, role in
+            role == "AXRadioButton" && e.attr("AXSubrole") as? String == "AXTabButton" && (e.attr("AXValue") as? Int) == 1
+        }
+    }
+
+    /// What ignoring applies to: the selected tab, or all of a blocked app until it quits.
+    /// Nil if the tab can't be found, as when the browser hides its tabs.
+    func ignorable() -> AXUIElement? {
+        isBlockedApp ? ax : window.flatMap(selectedTab)
+    }
+
     /// The x to press: the selected tab's in a browser, otherwise the window's red button.
     func closeButton() -> AXUIElement? {
         guard let window else { return nil }
-        guard isBrowser, Blocklist.match(app: bundleID, in: Blocklist.apps) == nil else { return window.element("AXCloseButton") }
-        let tab = window.find { e, role in
-            role == "AXRadioButton" && e.attr("AXSubrole") as? String == "AXTabButton" && (e.attr("AXValue") as? Int) == 1
-        }
+        guard !isBlockedApp else { return window.element("AXCloseButton") }
+        let tab = selectedTab(in: window)
         // A tab can also hold a mute button; the x is the rightmost one.
         return tab?.children.filter { $0.role == "AXButton" }.max { ($0.center?.x ?? 0) < ($1.center?.x ?? 0) }
     }

@@ -58,7 +58,9 @@ final class Watcher {
             // Still launching: try again shortly.
             if triesLeft > 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                    guard let self, self.activation != nil, running.isActive else { return }
+                    // Asked of the system, since an app that has quit can go on calling itself active.
+                    guard let self, self.activation != nil,
+                          NSWorkspace.shared.frontmostApplication?.processIdentifier == running.processIdentifier else { return }
                     self.attach(running, triesLeft: triesLeft - 1)
                 }
             }

@@ -11,7 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var helper: Process?
     private lazy var missionControl = MissionControl { [weak self] open in
         self?.perches.forEach { $0.setWeightless(open) }
-        if !open { self?.evaluate() }
+        // Nobody pounces while floating; closing it starts the warning over.
+        open ? self?.cancelWarning() : self?.evaluate()
     }
     private var pets: [Pet] = []
     /// The pets on screen, in order of adoption.
@@ -20,11 +21,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Whose trip that is, if they left from the screen.
     private var hopper: Perch?
     private var warning: (entry: String, timer: Timer)?
-    /// Ignored sites and apps, and until when (`distantFuture` is forever). Saved, so a restart doesn't make him forget.
-    private var allowed: [String: Date] {
-        get { UserDefaults.standard.dictionary(forKey: "allowed") as? [String: Date] ?? [:] }
-        set { UserDefaults.standard.set(newValue.isEmpty ? nil : newValue, forKey: "allowed") }
+    /// Shown on the page for as long as the warning lasts.
+    private var notice: Notice?
+    private var cancelKey: Hotkey?
+    /// What he says once he is back, if he was called off.
+    private var farewell: String?
+    /// A site ignored in one tab, or a whole app, and until when. `distantFuture` is for as long as it is open.
+    private struct Allowance {
+        let entry: String, tab: AXUIElement, until: Date
+        var isCurrent: Bool { until > Date() }
     }
+    private var allowed: [Allowance] = []
     private var breakUntil: Date?
     private var wakeUp: Timer?
     private var lastHome: CGPoint?
@@ -53,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.perches.forEach { $0.place() } }
         Pet.migrate()
+        UserDefaults.standard.removeObject(forKey: "allowed") // from when whole sites were ignored
         updatePets()
         refresh()
         // First things first: someone to do the job, then permission to do it.
@@ -83,61 +91,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The front window or tab may have changed.
     private func evaluate() {
-        guard hop == nil, !missionControl.isOpen else { return }
-        guard let entry = blockedNow() else { return cancelWarning() }
-        if warning?.entry == entry { return }
+        guard !missionControl.isOpen else { return }
+        let entry = blockedNow()
+        if let warning, warning.entry == entry {
+            if let x = watcher.front?.closeButton()?.center { hop?.follow(x) }
+            return
+        }
         cancelWarning()
+        // If someone is still on their way home, this runs again once they are back.
+        guard hop == nil, let entry, let app = watcher.front else { return }
         // Still listed but no longer allowed: his time has only just run out.
-        let lapsed = allowed[Blocklist.family(entry)] != nil
+        let lapsed = allowance(for: entry, in: app) != nil
         let grace = max(Double(Option.warning.value), lapsed ? Self.lapsedWarning : 0)
+
+        // Whoever is closest goes. If nobody is on screen, the first pet drops in from the menu bar.
+        let x = target(in: app)
+        hopper = nearest(to: x)
+        guard let pet = hopper?.pet ?? pets.first else { return }
         let timer = Timer.scheduledTimer(withTimeInterval: grace, repeats: false) { [weak self] _ in self?.pounce() }
         warning = (entry, timer)
+        hop = Hop(look: pet.look, size: petSize, from: hopper?.center ?? homePoint(near: x), to: x, perched: hopper != nil) { [weak self] in
+            guard let self else { return }
+            let back = self.hopper
+            self.hop = nil
+            self.hopper = nil
+            self.updateIcon()
+            if let farewell = self.farewell { back?.say(farewell, for: 2.5) }
+            self.farewell = nil
+            self.evaluate()
+        }
+        let shortcut = Shortcut.saved
+        cancelKey = Hotkey(shortcut) { [weak self] in _ = self?.allowIfWarning() }
+        notice = Notice("\(pet.name) is closing \(Self.title(of: entry))",
+                        detail: (lapsed ? "Time's up. " : "") + "Click here" + (cancelKey == nil ? "" : " or press \(shortcut.name)") + " to ignore \(Blocklist.apps.contains(entry) ? "it" : "this tab")",
+                        look: pet.look, over: app.window?.frame ?? NSScreen.main?.visibleFrame ?? .zero,
+                        seconds: Int(grace)) { [weak self] in _ = self?.allowIfWarning() }
         updateIcon()
-        if lapsed { perches.first?.say("time's up! click me for more", for: grace) }
+    }
+
+    /// What to press, or as near to it as can be found.
+    private func target(in app: FrontApp) -> CGPoint {
+        app.closeButton()?.center ?? app.window?.element("AXCloseButton")?.center ?? app.window?.center ?? NSEvent.mouseLocation
+    }
+
+    private func nearest(to target: CGPoint) -> Perch? {
+        func distance(_ p: Perch) -> CGFloat { hypot(p.center.x - target.x, p.center.y - target.y) }
+        return perches.min { distance($0) < distance($1) }
+    }
+
+    /// A site as it is, an app by its name.
+    private static func title(of entry: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry)?.deletingPathExtension().lastPathComponent ?? entry
     }
 
     private func blockedNow() -> String? {
         guard focus, !onBreak, let entry = watcher.front?.blockedEntry() else { return nil }
-        if let until = allowed[Blocklist.family(entry)], until > Date() { return nil }
+        if let front = watcher.front, allowance(for: entry, in: front)?.isCurrent == true { return nil }
         return entry
     }
 
+    private func allowance(for entry: String, in app: FrontApp) -> Allowance? {
+        let same = allowed.filter { $0.entry == Blocklist.family(entry) && $0.tab.pid == app.pid }
+        guard !same.isEmpty else { return nil }
+        // With the tabs hidden, in full screen for one, this can't be told: give it the benefit of the doubt.
+        guard let tab = app.ignorable() else { return same.max { $0.until < $1.until } }
+        return same.first { CFEqual($0.tab, tab) }
+    }
+
+    /// Calls off whoever is on their way, if anyone is.
     private func cancelWarning() {
         guard warning != nil else { return }
+        endWarning()
+        hop?.leave()
+        updateIcon()
+    }
+
+    private func endWarning() {
         warning?.timer.invalidate()
         warning = nil
-        updateIcon()
+        notice = nil
+        cancelKey = nil
     }
 
     private func pounce() {
         guard let entry = warning?.entry else { return }
-        warning = nil
-        // Not while everyone is floating; closing Mission Control starts the warning over.
-        if missionControl.isOpen { return updateIcon() }
-        guard blockedNow() == entry, let app = watcher.front else {
-            updateIcon()
-            return evaluate()
-        }
-        let target = app.closeButton()?.center ?? app.window?.element("AXCloseButton")?.center
-            ?? app.window?.center ?? NSEvent.mouseLocation
-        // Whoever is closest goes. If nobody is on screen, the first pet drops in from the menu bar.
-        func distance(_ p: Perch) -> CGFloat { hypot(p.center.x - target.x, p.center.y - target.y) }
-        hopper = perches.min { distance($0) < distance($1) }
-        guard let look = hopper?.pet.look ?? pets.first?.look else { return updateIcon() }
-        let hop = Hop(look: look, size: petSize, from: hopper?.center ?? homePoint(near: target), to: target, perched: hopper != nil)
-        self.hop = hop
+        guard blockedNow() == entry, let app = watcher.front else { return cancelWarning() }
+        endWarning()
         updateIcon()
-        hop.run(press: { [weak self] in
+        hop?.strike { [weak self] in
             // Look again: never close something that isn't blocked.
             guard let self, self.blockedNow() == entry, let now = self.watcher.front, now.pid == app.pid else { return }
             if let x = now.closeButton(), AXUIElementPerformAction(x, kAXPressAction as CFString) == .success { return }
             now.sendCommandW()
-        }, done: { [weak self] in
-            self?.hop = nil
-            self?.hopper = nil
-            self?.updateIcon()
-            self?.evaluate()
-        })
+        }
     }
 
     /// Where the menu bar icon is, for a pet to hop from. macOS parks the icon off-screen while placing it or hiding the menu bar;
@@ -156,9 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func scheduleWakeUp() {
         wakeUp?.invalidate()
         wakeUp = nil
-        let current = allowed.filter { $0.value > Date() }
-        if current.count != allowed.count { allowed = current }
-        guard let next = (current.values.filter { $0 != .distantFuture } + [breakUntil].compactMap { $0 }).min() else { return }
+        allowed.removeAll { !$0.isCurrent || $0.tab.isGone }
+        guard let next = (allowed.map(\.until).filter { $0 != .distantFuture } + [breakUntil].compactMap { $0 }).min() else { return }
         let t = Timer(fire: next.addingTimeInterval(0.5), interval: 0, repeats: false) { [weak self] _ in self?.refresh() }
         t.tolerance = 2
         RunLoop.main.add(t, forMode: .common)
@@ -175,21 +220,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else { button.image = PetArt.paw(size: 18) }
         button.highlight(warning != nil)
         for perch in perches { perch === hopper ? perch.hide() : perch.show(mood) }
-        button.toolTip = warning.map { "Click to ignore \($0.entry)" }
+        button.toolTip = warning.map { "Click to ignore \(Self.title(of: $0.entry))" }
     }
 
     /// Clicking him mid-warning allows the site; returns false if there was no warning.
     private func allowIfWarning(_ clicked: Perch? = nil) -> Bool {
         guard let entry = warning?.entry else { return false }
+        // The tab may have changed a moment ago: only ever ignore the one that was asked about.
+        guard blockedNow() == entry, let app = watcher.front, let tab = app.ignorable() ?? app.window else {
+            cancelWarning()
+            return true
+        }
         let until = switch Option.allowance.value {
         case 0: Date.distantFuture
         case 1440: Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 0), matchingPolicy: .nextTime)!
         case let minutes: Date().addingTimeInterval(Double(minutes) * 60)
         }
-        allowed[Blocklist.family(entry)] = until
+        let family = Blocklist.family(entry)
+        allowed.removeAll { $0.entry == family && CFEqual($0.tab, tab) }
+        allowed.append(Allowance(entry: family, tab: tab, until: until))
+        let answer = until == .distantFuture ? "ok, I'll ignore it" : "ok, until \(Self.clock(until))"
+        if let clicked { clicked.say(answer, for: 2.5) } else { farewell = answer }
         cancelWarning()
         scheduleWakeUp()
-        (clicked ?? perches.first)?.say(until == .distantFuture ? "ok, I'll ignore it" : "ok, until \(Self.clock(until))", for: 2.5)
         return true
     }
 
@@ -281,16 +334,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func stopIgnoring(_ sender: NSMenuItem) {
         guard let entry = sender.representedObject as? String else { return }
-        allowed[entry] = nil
+        allowed.removeAll { $0.entry == entry }
         refresh()
     }
 
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        for (entry, until) in allowed.sorted(by: { $0.key < $1.key }) where until > Date() {
-            let name = entry.hasPrefix("com.") ? NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry)?
-                .deletingPathExtension().lastPathComponent ?? entry : entry
-            let i = menu.addItem(withTitle: "Ignoring \(name)" + (until == .distantFuture ? "" : " Until \(Self.clock(until))"), action: #selector(stopIgnoring), keyEquivalent: "")
+        allowed.removeAll { $0.tab.isGone }
+        for (entry, tabs) in Dictionary(grouping: allowed.filter(\.isCurrent), by: \.entry).sorted(by: { $0.key < $1.key }) {
+            let until = tabs.map(\.until).max()!
+            let i = menu.addItem(withTitle: "Ignoring \(Self.title(of: entry))" + (tabs.count > 1 ? " in \(tabs.count) Tabs" : "") + (until == .distantFuture ? "" : " Until \(Self.clock(until))"), action: #selector(stopIgnoring), keyEquivalent: "")
             i.target = self
             i.representedObject = entry
             i.state = .on
@@ -343,6 +396,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             menu.addItem(withTitle: option.title, action: nil, keyEquivalent: "").submenu = choices
         }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Shortcut to Ignore: \(Shortcut.saved.name)…", action: #selector(editShortcut), keyEquivalent: "").target = self
         return menu
     }
 
@@ -357,6 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         breakUntil = onBreak ? nil : Date().addingTimeInterval(Double(Option.breakLength.value) * 60)
         refresh()
     }
+    @objc private func editShortcut() { openHelper([ShortcutWindow.flag]) }
     @objc private func openSettings() { openHelper([SettingsWindow.flag]) }
 
     /// Windows run in a process of their own. AppKit keeps about 11 MB for good once one like that has
@@ -405,6 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 switch CommandLine.arguments.dropFirst().first {
 case SettingsWindow.flag: SettingsWindow.runAsApp()
+case ShortcutWindow.flag: ShortcutWindow.runAsApp()
 case AdoptWindow.adoptFlag: AdoptWindow.runAsApp(editing: nil)
 case AdoptWindow.editFlag: AdoptWindow.runAsApp(editing: CommandLine.arguments.last)
 default: break

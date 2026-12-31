@@ -17,9 +17,9 @@ struct Option {
     ], standard: 54)
     static let warning = Option(title: "Warning Time", key: "warningSeconds", choices: [
         ("3 Seconds", 3), ("5 Seconds", 5), ("10 Seconds", 10),
-    ], standard: 3)
-    static let allowance = Option(title: "Ignore Sites For", key: "allowMinutes", choices: [
-        ("Forever", 0), ("5 Minutes", 5), ("15 Minutes", 15), ("30 Minutes", 30), ("1 Hour", 60), ("Rest of the Day", 1440),
+    ], standard: 5)
+    static let allowance = Option(title: "Ignore a Tab For", key: "allowMinutes", choices: [
+        ("As Long as It's Open", 0), ("5 Minutes", 5), ("15 Minutes", 15), ("30 Minutes", 30), ("1 Hour", 60), ("Rest of the Day", 1440),
     ], standard: 0)
     static let breakLength = Option(title: "Break Length", key: "breakMinutes", choices: [
         ("5 Minutes", 5), ("15 Minutes", 15), ("30 Minutes", 30),
