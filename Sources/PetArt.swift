@@ -65,7 +65,8 @@ enum PetArt {
         look.color.set()
         drawTail(p, look)
         limb([p.hip, p.knee, p.hindPaw], 8.5)
-        limb([p.hip, CGPoint(x: p.knee.x - 7, y: p.knee.y), CGPoint(x: p.hindPaw.x - 9, y: p.hindPaw.y)], 8)
+        limb([p.hip, CGPoint(x: p.knee.x + p.farKnee.x, y: p.knee.y + p.farKnee.y),
+              CGPoint(x: p.hindPaw.x + p.farHindPaw.x, y: p.hindPaw.y + p.farHindPaw.y)], 8)
         limb([p.chest, p.farPaw], 8)
         if p.pawOnFace <= 0.5 { limb([p.chest, p.nearPaw], 8.5) }
         // Torso: a round chest and a slightly bigger rump, joined by a belly.
@@ -99,9 +100,20 @@ enum PetArt {
             let puff = out(p.tailBend, 0.68)
             oval(puff.x, puff.y + 3, 15, 15).fill()
         case .fox:
-            limb([p.hip, p.tailBend, p.tailTip], 10)
-            let mid = CGPoint(x: (p.tailBend.x + p.tailTip.x) / 2, y: (p.tailBend.y + p.tailTip.y) / 2)
-            limb([out(p.tailBend, 0.9), mid], 16)
+            // A brush made of two smooth curves that meet in a point, fullest toward the tip.
+            let tip = out(p.tailTip, 0.96), bend = out(p.tailBend, 0.86)
+            let along = CGVector(dx: tip.x - p.hip.x, dy: tip.y - p.hip.y), length = max(1, hypot(along.dx, along.dy))
+            let c = CGPoint(x: 2 * bend.x - (p.hip.x + tip.x) / 2 + along.dx * 0.12, y: 2 * bend.y - (p.hip.y + tip.y) / 2 + along.dy * 0.12)
+            func edge(_ side: CGFloat) -> CGPoint { CGPoint(x: c.x - along.dy / length * side, y: c.y + along.dx / length * side) }
+            func curve(_ path: NSBezierPath, from a: CGPoint, to b: CGPoint, by q: CGPoint) {
+                path.curve(to: b, controlPoint1: CGPoint(x: (a.x + 2 * q.x) / 3, y: (a.y + 2 * q.y) / 3),
+                           controlPoint2: CGPoint(x: (b.x + 2 * q.x) / 3, y: (b.y + 2 * q.y) / 3))
+            }
+            let brush = NSBezierPath()
+            brush.move(to: p.hip)
+            curve(brush, from: p.hip, to: tip, by: edge(15))
+            curve(brush, from: tip, to: p.hip, by: edge(-15))
+            brush.fill()
         }
     }
 

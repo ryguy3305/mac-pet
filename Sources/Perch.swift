@@ -16,6 +16,9 @@ final class Perch: NSObject {
     private var mood: PetArt.Mood?
     private var resting = Pose.sit
     private var bubble: Bubble?
+    /// Adrift while Mission Control is open. `weightless` is what is wanted; `floating` lasts until the landing.
+    private var weightless = false
+    private var floating = false
     /// The middle of his canvas on screen while resting.
     private(set) var center = CGPoint.zero
     // Only while he is being carried or thrown:
@@ -69,7 +72,7 @@ final class Perch: NSObject {
         let returning = !window.isVisible
         guard returning || mood != self.mood else { return }
         self.mood = mood
-        if flight != nil { return } // he reacts once he lands
+        if flight != nil || floating { return } // he reacts once he lands
         settle(from: returning ? .crouch : puppet.pose)
         if returning { window.orderFrontRegardless() }
     }
@@ -77,6 +80,7 @@ final class Perch: NSObject {
     func hide() {
         stopFidgeting()
         if flight != nil { endFlight() }
+        if floating { endFloat() }
         window.orderOut(nil)
     }
 
@@ -90,7 +94,7 @@ final class Perch: NSObject {
 
     /// Fits the window around him at his resting spot, keeping him on a screen.
     func place() {
-        guard flight == nil else { return }
+        guard flight == nil, !floating else { return }
         let range = range(near: center)
         center = CGPoint(x: min(max(center.x, range.minX), range.maxX), y: min(max(center.y, range.minY), range.maxY))
         window.setFrame(NSRect(x: center.x - size / 2 - Self.margin, y: center.y - size / 2 - Self.margin,
@@ -111,6 +115,7 @@ final class Perch: NSObject {
     private func lift() {
         held = true
         guard flight == nil else { return wake() } // caught in mid-air
+        if floating { endFloat() }
         stopFidgeting()
         let grip = CGPoint(x: center.x, y: center.y + (Self.scruff.y - 0.5) * size)
         flight = Flight(at: grip)
@@ -231,6 +236,105 @@ final class Perch: NSObject {
         onRest(center)
     }
 
+    // MARK: Zero gravity
+
+    /// Sets the pet adrift, or lets it fall. Core Animation does all the moving, so
+    /// the app itself has nothing to do in between.
+    func setWeightless(_ on: Bool) {
+        weightless = on
+        if on, !floating, flight == nil, window.isVisible { drift() } else if !on, floating { drop() }
+    }
+
+    private func drift() {
+        stopFidgeting()
+        floating = true
+        screen = NSScreen.screens.first { $0.frame.contains(center) }?.frame ?? .zero
+        let layer = puppet.layer, face = facing, area = range(near: center).insetBy(dx: size * 0.3, dy: size * 0.3)
+        let home = CGPoint(x: center.x - screen.minX, y: center.y - screen.minY)
+
+        // A lazy loop out toward the middle of the screen and back to where it began.
+        let toMiddle = atan2(area.midY - center.y, area.midX - center.x), turn: CGFloat = Bool.random() ? 1 : -1
+        let reach = CGFloat.random(in: 110...190)
+        var path = [home]
+        for (angle, distance) in [(-0.7, 0.8), (-0.1, 1.5), (0.6, 0.9)] as [(CGFloat, CGFloat)] {
+            let a = toMiddle + turn * angle + .random(in: -0.2...0.2)
+            let p = CGPoint(x: center.x + cos(a) * reach * distance, y: center.y + sin(a) * reach * distance)
+            path.append(CGPoint(x: min(max(p.x, area.minX), area.maxX) - screen.minX,
+                                y: min(max(p.y, area.minY), area.maxY) - screen.minY))
+        }
+        path.append(home)
+        let move = CAKeyframeAnimation(keyPath: "position")
+        move.values = path.map { NSValue(point: $0) }
+        move.calculationMode = .cubicPaced
+        let tumble = CAKeyframeAnimation(keyPath: "transform")
+        tumble.values = (0...24).map { NSValue(caTransform3D: Self.turned(turn * .pi * 2 * CGFloat($0) / 24, face)) }
+        let both = CAAnimationGroup()
+        both.animations = [move, tumble]
+        both.duration = .random(in: 13...18)
+        both.repeatCount = .infinity
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        showStage()
+        layer.position = home
+        layer.add(both, forKey: "drift")
+        CATransaction.commit()
+
+        let asleep = mood == .sleep
+        let a = asleep ? Pose.adrift.with(eye: 0) : .adrift, b = asleep ? Pose.paddle.with(eye: 0) : .paddle
+        puppet.act([(0, puppet.pose), (1, a)], 0.5) { [weak self] in
+            guard let self, self.floating, self.weightless else { return }
+            let paddle = self.puppet.flipbook(self.puppet.frames([(0, a), (1, b)], count: 20))
+            paddle.duration = 1.6
+            paddle.autoreverses = true
+            paddle.repeatCount = .infinity
+            layer.add(paddle, forKey: "paddle")
+        }
+    }
+
+    /// Gravity is back: straight down from wherever it has drifted to, landing on its feet. It stays where it lands.
+    private func drop() {
+        let layer = puppet.layer, face = facing
+        let from = layer.presentation() ?? layer
+        let start = from.position, angle = atan2(from.transform.m12 * face, from.transform.m11 * face)
+        center = CGPoint(x: start.x + screen.minX, y: range(near: center).minY)
+        onRest(center)
+        let floor = CGPoint(x: start.x, y: center.y - screen.minY)
+        let duration = max(0.2, sqrt(2 * Double(max(0, start.y - floor.y)) / 2600))
+
+        let fall = CABasicAnimation(keyPath: "position")
+        fall.fromValue = NSValue(point: start)
+        fall.toValue = NSValue(point: floor)
+        fall.timingFunction = CAMediaTimingFunction(controlPoints: 1 / 3, 0, 2 / 3, 1 / 3) // exactly t², as gravity does
+        let right = CAKeyframeAnimation(keyPath: "transform")
+        right.values = (0...8).map { NSValue(caTransform3D: Self.turned(angle * (1 - CGFloat($0) / 8), face)) }
+        let tuck = puppet.frames([(0, puppet.pose), (0.5, .dangle), (1, .dangle)], count: max(6, Int(duration * 30)))
+        layer.removeAnimation(forKey: "drift")
+        layer.removeAnimation(forKey: "paddle")
+        puppet.play([fall, right, puppet.flipbook(tuck)], duration, endingIn: .dangle, { [weak self] in
+            guard let self, self.floating else { return }
+            self.endFloat()
+            self.settle(from: .dangle, through: .crouch)
+            if self.weightless { self.drift() } // opened again on the way down
+        }) {
+            layer.contents = tuck.last
+            layer.position = floor
+            layer.transform = Self.turned(0, face)
+        }
+    }
+
+    private static func turned(_ angle: CGFloat, _ face: CGFloat) -> CATransform3D {
+        CATransform3DConcat(CATransform3DMakeScale(face, 1, 1), CATransform3DMakeRotation(angle, 0, 0, 1))
+    }
+
+    private func endFloat() {
+        floating = false
+        puppet.layer.removeAllAnimations()
+        place()
+        window.contentView?.layer?.addSublayer(puppet.layer)
+        hideStage()
+    }
+
     private func settle(from start: Pose, through middle: Pose? = nil) {
         stopFidgeting()
         let end: Pose = switch mood {
@@ -262,7 +366,7 @@ final class Perch: NSObject {
 
     /// Shows a speech bubble beside his face.
     func say(_ words: String, for duration: Double) {
-        guard window.isVisible, flight == nil else { return }
+        guard window.isVisible, flight == nil, !floating else { return }
         let head = puppet.pose.head
         let new = Bubble(words, look: pet.look, mouth: CGPoint(x: center.x + facing * (head.x - 71) / 100 * size,
                                                y: center.y + (head.y - 50) / 100 * size),

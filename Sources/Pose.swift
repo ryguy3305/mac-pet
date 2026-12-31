@@ -3,6 +3,8 @@ import CoreGraphics
 /// A pet's joints on the 100x100 canvas, facing left. Any two poses can be blended.
 struct Pose {
     var head, chest, hip, nearPaw, farPaw, knee, hindPaw, tailBend, tailTip: CGPoint
+    /// The far back leg, relative to the near one: just behind it, unless the legs are spread.
+    var farKnee = CGPoint(x: -7, y: 0), farHindPaw = CGPoint(x: -9, y: 0)
     var tilt: CGFloat = 0
     var eye: CGFloat = 11 // under 5 is closed
     var mouth: CGFloat = 0 // 1 is a full yawn
@@ -78,6 +80,17 @@ struct Pose {
 
     func changed(_ edit: (inout Pose) -> Void) -> Pose { var p = self; edit(&p); return p }
 
+    // Weightless: seen from the front, spread out like a starfish and waving slowly between the two.
+    // Body and legs are as long as in the other poses, and the legs keep their length as they wave.
+    static let adrift = Pose(
+        head: p(50, 64), chest: p(50, 47), hip: p(50, 31), nearPaw: p(24, 58), farPaw: p(76, 58),
+        knee: p(61, 22), hindPaw: p(71, 12), tailBend: p(69, 30), tailTip: p(79, 42),
+        farKnee: p(-22, 0), farHindPaw: p(-42, 0), eye: 11)
+    static let paddle = Pose(
+        head: p(50, 64), chest: p(50, 47), hip: p(50, 31), nearPaw: p(22, 49), farPaw: p(78, 49),
+        knee: p(62, 25), hindPaw: p(74, 17), tailBend: p(69, 29), tailTip: p(81, 38),
+        farKnee: p(-24, 0), farHindPaw: p(-48, 0), eye: 11)
+
     /// One hop: crouch, spring, stretch, tuck, reach for the ground, land. Loops cleanly.
     static let hop: PoseKeys = [
         (0, .crouch), (0.14, .crouch), (0.34, .leap), (0.6, .tuck), (0.84, .reach), (1, .crouch),
@@ -99,6 +112,7 @@ struct Pose {
             nearPaw: mix(nearPaw, o.nearPaw), farPaw: mix(farPaw, o.farPaw),
             knee: mix(knee, o.knee), hindPaw: mix(hindPaw, o.hindPaw),
             tailBend: mix(tailBend, o.tailBend), tailTip: mix(tailTip, o.tailTip),
+            farKnee: mix(farKnee, o.farKnee), farHindPaw: mix(farHindPaw, o.farHindPaw),
             tilt: mix(tilt, o.tilt), eye: mix(eye, o.eye),
             mouth: mix(mouth, o.mouth), pawOnFace: mix(pawOnFace, o.pawOnFace))
     }

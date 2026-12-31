@@ -9,6 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var watcher = Watcher { [weak self] in self?.evaluate() }
     /// The blocklist or adoption window, while one is open.
     private var helper: Process?
+    private lazy var missionControl = MissionControl { [weak self] open in
+        self?.perches.forEach { $0.setWeightless(open) }
+        if !open { self?.evaluate() }
+    }
     private var pets: [Pet] = []
     /// The pets on screen, in order of adoption.
     private var perches: [Perch] = []
@@ -65,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Starts or stops watching to match the current mode.
     private func refresh() {
         if !onBreak { breakUntil = nil }
+        missionControl.watch()
         if focus, !onBreak, !pets.isEmpty, AXIsProcessTrusted() {
             watcher.start()
             evaluate()
@@ -78,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The front window or tab may have changed.
     private func evaluate() {
-        guard hop == nil else { return }
+        guard hop == nil, !missionControl.isOpen else { return }
         guard let entry = blockedNow() else { return cancelWarning() }
         if warning?.entry == entry { return }
         cancelWarning()
@@ -107,6 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func pounce() {
         guard let entry = warning?.entry else { return }
         warning = nil
+        // Not while everyone is floating; closing Mission Control starts the warning over.
+        if missionControl.isOpen { return updateIcon() }
         guard blockedNow() == entry, let app = watcher.front else {
             updateIcon()
             return evaluate()
