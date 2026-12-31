@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hop: Hop?
     /// Whose trip that is, if they left from the screen.
     private var hopper: Perch?
-    private var warning: (entry: String, timer: Timer)?
+    private var warning: (entry: String, tab: AXUIElement?, timer: Timer)?
     /// Shown on the page for as long as the warning lasts.
     private var notice: Notice?
     private var cancelKey: Hotkey?
@@ -75,6 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pets.isEmpty ? adopt() : askForPermission()
     }
 
+    /// Opened again while running: a way in for when the menu bar has no room to show the icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        DispatchQueue.main.async { self.makeMenu().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
+        return false
+    }
+
     func applicationWillTerminate(_ note: Notification) {
         watcher.stop()
         helper?.terminate()
@@ -102,7 +108,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !missionControl.isOpen else { return }
         forgetClosedTabs()
         let entry = blockedNow()
-        if let warning, warning.entry == entry {
+        // Another tab with the same site gets a countdown of its own.
+        func sameTab(_ a: AXUIElement?, _ b: AXUIElement?) -> Bool { a.flatMap { a in b.map { CFEqual(a, $0) } } ?? true }
+        if let warning, warning.entry == entry, sameTab(warning.tab, watcher.front?.ignorable()) {
             if let x = watcher.front?.closeButton()?.center { hop?.follow(x) }
             return
         }
@@ -118,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hopper = nearest(to: x)
         guard let pet = hopper?.pet ?? pets.first else { return }
         let timer = Timer.scheduledTimer(withTimeInterval: grace, repeats: false) { [weak self] _ in self?.pounce() }
-        warning = (entry, timer)
+        warning = (entry, app.ignorable(), timer)
         hop = Hop(look: pet.look, size: petSize, from: hopper?.center ?? homePoint(near: x), to: x, perched: hopper != nil) { [weak self] in
             guard let self else { return }
             let back = self.hopper
@@ -204,7 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Look again: never close something that isn't blocked.
             guard let self, self.blockedNow() == entry, let now = self.watcher.front, now.pid == app.pid else { return }
             if now.closeButton()?.press() == true { return }
-            now.sendCommandW()
+            // Some apps have nothing to close, games especially. Those are put out of sight.
+            if now.isBlockedApp { NSRunningApplication(processIdentifier: now.pid)?.hide() } else { now.sendCommandW() }
         }
     }
 
@@ -407,6 +416,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Edit Blocklist…", #selector(openSettings), key: ",")
         add("Launch at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
         menu.addItem(.separator())
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        add("Mac Pet \(version) on GitHub", #selector(openPage))
         add("Quit Mac Pet", #selector(quit), key: "q")
         return menu
     }
@@ -487,7 +498,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { try SMAppService.mainApp.register() }
         } catch { NSAlert(error: error).runModal() }
     }
+    @objc private func openPage() { NSWorkspace.shared.open(URL(string: "https://github.com/ryguy3305/mac-pet")!) }
     @objc private func openPermissions() {
+        guard !AXIsProcessTrusted() else { return refresh() }
+        // After an update macOS can go on showing the old version as allowed, though it no longer counts.
+        // Clearing this app's own entry and asking again puts a fresh one in the list.
+        if let id = Bundle.main.bundleIdentifier, let reset = try? Process.run(URL(fileURLWithPath: "/usr/bin/tccutil"), arguments: ["reset", "Accessibility", id]) {
+            reset.waitUntilExit()
+        }
+        askForPermission()
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -499,6 +518,21 @@ case ShortcutWindow.flag: ShortcutWindow.runAsApp()
 case AdoptWindow.adoptFlag: AdoptWindow.runAsApp(editing: nil)
 case AdoptWindow.editFlag: AdoptWindow.runAsApp(editing: CommandLine.arguments.last)
 default: break
+}
+
+// One at a time, even if there are two copies of the app. Let go of by the system when this ends, however it ends.
+let lock = open(NSTemporaryDirectory() + (Bundle.main.bundleIdentifier ?? "MacPet") + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+if lock >= 0, flock(lock, LOCK_EX | LOCK_NB) != 0 { exit(0) }
+
+// Permission given to a copy on the installer's disk would be gone once that is ejected.
+if (try? Bundle.main.bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true {
+    let alert = NSAlert()
+    alert.messageText = "Move Mac Pet to Applications first"
+    alert.informativeText = "Drag Mac Pet into your Applications folder, then open it from there."
+    NSApplication.shared.setActivationPolicy(.accessory)
+    NSApplication.shared.activate(ignoringOtherApps: true)
+    alert.runModal()
+    exit(0)
 }
 
 let app = NSApplication.shared

@@ -57,9 +57,11 @@ struct FrontApp {
     let bundleID: String
     let ax: AXUIElement
 
-    static let firefox = "org.mozilla.firefox", chrome = "com.google.Chrome", safari = "com.apple.Safari"
+    static let firefox = "org.mozilla.firefox", safari = "com.apple.Safari"
+    /// Chrome, and those built on it that describe their tabs the same way.
+    static let chromes = ["com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac"]
     var isSafari: Bool { bundleID == Self.safari }
-    var isBrowser: Bool { bundleID == Self.firefox || bundleID == Self.chrome || isSafari }
+    var isBrowser: Bool { bundleID == Self.firefox || isSafari || Self.chromes.contains(bundleID) }
 
     init?(_ app: NSRunningApplication?) {
         guard let app, let id = app.bundleIdentifier else { return nil }
@@ -94,7 +96,7 @@ struct FrontApp {
     }
 
     /// Blocked as a whole, rather than for a site in it.
-    private var isBlockedApp: Bool { !isBrowser || Blocklist.match(app: bundleID, in: Blocklist.apps) != nil }
+    var isBlockedApp: Bool { !isBrowser || Blocklist.match(app: bundleID, in: Blocklist.apps) != nil }
 
     private func selectedTab(in window: AXUIElement) -> AXUIElement? {
         window.find { e, role in
@@ -129,7 +131,7 @@ struct FrontApp {
             self.action = action
             self.center = center ?? element.center
         }
-        func press() -> Bool { AXUIElementPerformAction(element, action as CFString) == .success }
+        func press() -> Bool { !action.isEmpty && AXUIElementPerformAction(element, action as CFString) == .success }
     }
 
     /// The x to press: the selected tab's in a browser, otherwise the window's red button.
@@ -139,10 +141,12 @@ struct FrontApp {
         let tab = selectedTab(in: window)
         if isSafari {
             // Its x only shows under the mouse, at the left end of the tab, but the tab can close itself.
+            // The name of that is translated; where it isn't found, pressing fails and Command-W is used.
+            guard let tab else { return nil }
             var names: CFArray?
-            guard let tab, AXUIElementCopyActionNames(tab, &names) == .success,
-                  let close = (names as? [String])?.first(where: { $0.hasPrefix("Name:close tab") }) else { return nil }
-            return Closer(tab, action: close, center: tab.frame.map { CGPoint(x: $0.minX + 16, y: $0.midY) })
+            AXUIElementCopyActionNames(tab, &names)
+            let close = (names as? [String])?.first { $0.hasPrefix("Name:close tab") }
+            return Closer(tab, action: close ?? "", center: tab.frame.map { CGPoint(x: $0.minX + 16, y: $0.midY) })
         }
         // A tab can also hold a mute button; the x is the rightmost one.
         return tab?.children.filter { $0.role == "AXButton" }.max { ($0.center?.x ?? 0) < ($1.center?.x ?? 0) }.map { Closer($0) }
@@ -150,8 +154,12 @@ struct FrontApp {
 
     /// Fallback when there is no x to press (pinned tabs, for example).
     func sendCommandW() {
+        // Where W is depends on the keyboard layout.
+        let w = (0..<50).first { key in
+            CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true).flatMap(NSEvent.init)?.characters(byApplyingModifiers: [])?.lowercased() == "w"
+        } ?? 13
         for down in [true, false] {
-            let e = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: down)
+            let e = CGEvent(keyboardEventSource: nil, virtualKey: w, keyDown: down)
             e?.flags = .maskCommand
             e?.postToPid(pid)
         }

@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds "build/Mac Pet.app". Run with "test" to run the tests first, or with "dmg" to also make the installer.
 set -e
+jobs=()
 cd "${0:A:h}"
 mkdir -p build
 if [[ $1 == test || $1 == dmg ]]; then
@@ -10,7 +11,14 @@ fi
 app="build/Mac Pet.app"
 mkdir -p "$app"/Contents/{MacOS,Resources}
 cp assets/AppIcon.icns "$app"/Contents/Resources/
-swiftc -Osize -wmo -swift-version 5 -target arm64-apple-macosx14.0 Sources/*.swift -o "$app"/Contents/MacOS/MacPet -Xlinker -dead_strip
+# For Apple silicon and Intel, joined into one.
+for cpu in arm64 x86_64; do
+  swiftc -Osize -wmo -swift-version 5 -target $cpu-apple-macosx14.0 Sources/*.swift -o build/MacPet-$cpu -Xlinker -dead_strip &
+  jobs+=($!)
+done
+for job in $jobs; do wait $job; done
+lipo -create build/MacPet-{arm64,x86_64} -output "$app"/Contents/MacOS/MacPet
+rm build/MacPet-{arm64,x86_64}
 strip -x "$app"/Contents/MacOS/MacPet
 cat > "$app"/Contents/Info.plist <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -21,8 +29,8 @@ cat > "$app"/Contents/Info.plist <<'P'
 <key>CFBundleExecutable</key><string>MacPet</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.1</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>1.2</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 </dict></plist>

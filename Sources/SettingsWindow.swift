@@ -80,7 +80,8 @@ final class SettingsWindow: NSObject, NSTableViewDataSource, NSTableViewDelegate
     func windowWillClose(_ notification: Notification) { onClose() }
 
     @objc private func addSite() {
-        guard let site = Blocklist.normalize(field.stringValue) else { return NSSound.beep() }
+        let typed = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard let site = Blocklist.normalize(typed) ?? Blocklist.normalize(typed + ".com") else { return NSSound.beep() }
         if !Blocklist.sites.contains(site) { Blocklist.sites.append(site) }
         field.stringValue = ""
         table.reloadData()

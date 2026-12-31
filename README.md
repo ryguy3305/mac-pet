@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-14%2B-F2A154?style=flat-square&labelColor=1C1C22" alt="macOS 14 or later">
-  <img src="https://img.shields.io/badge/Apple_silicon-only-BBA7E8?style=flat-square&labelColor=1C1C22" alt="Apple silicon only">
+  <img src="https://img.shields.io/badge/Apple_silicon-and_Intel-BBA7E8?style=flat-square&labelColor=1C1C22" alt="Apple silicon and Intel">
   <img src="https://img.shields.io/badge/memory-about_11_MB-9A9CA8?style=flat-square&labelColor=1C1C22" alt="About 11 MB of memory">
   <img src="https://img.shields.io/badge/dependencies-none-FFCF56?style=flat-square&labelColor=1C1C22" alt="No dependencies">
 </p>
@@ -32,7 +32,7 @@ Adopt a pet. It hangs out on your screen, and when you open a site or app that e
 
 ## Small on purpose
 
-- The app is under half a megabyte, with no dependencies and no web views.
+- The app is under a megabyte, with no dependencies and no web views.
 - It uses about 11 MB of memory with one pet.
 - Nothing polls in the background. It waits for macOS to say that something changed.
 - It makes no network connections and keeps no history of what you visit.
@@ -49,7 +49,7 @@ Adopt a pet. It hangs out on your screen, and when you open a site or app that e
 <details>
 <summary><b>Which browsers work?</b></summary><br>
 
-Tabs are closed in Safari, Chrome and Firefox. In any app on your blocklist, the window's close button is pressed.
+Tabs are closed in Safari, Chrome, Firefox, Brave and Edge. In any app on your blocklist, the window's close button is pressed. An app without one, like a full-screen game, is hidden instead.
 </details>
 
 <details>
@@ -72,9 +72,21 @@ Yes, under **Customize** in the menu bar: 3, 5 or 10 seconds of warning, how lon
 Only if you turn on **Launch at Login** in the menu bar.
 </details>
 
+<details>
+<summary><b>I allowed it, but my pet still says it can't close tabs</b></summary><br>
+
+This can happen after an update. Click the pet: that clears the old entry and asks macOS again. Then switch **Mac Pet** on under **Accessibility**.
+</details>
+
+<details>
+<summary><b>How do I remove it?</b></summary><br>
+
+Turn off **Launch at Login**, quit Mac Pet from its menu, and drag it from Applications to the Trash.
+</details>
+
 ## Build it yourself
 
-You need an Apple silicon Mac with macOS 14 or later, and Xcode or its command line tools.
+You need a Mac with macOS 14 or later, and Xcode or its command line tools.
 
 ```sh
 ./build.sh          # or ./build.sh test to run the tests first
