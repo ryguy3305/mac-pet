@@ -56,8 +56,18 @@ struct Look: Equatable {
     var color: NSColor { Self.color(rgb) }
     /// The off-white behind the adoption window and the installer.
     static let paper = color(0xFAF6EE)
-    /// A pale glow for black pets and a shadow for the rest, so they are visible on any background.
+    /// Pale behind black, dark behind the rest.
     var shadow: CGColor { rgb == Self.black ? .white : .black }
+
+    /// White and black get a thin edge, or they would vanish on a page of the same color. The rest are left flat:
+    /// a shadow shows through the eyes and gaps, which are holes, and muddies them.
+    func addEdge(to layer: CALayer) {
+        guard rgb == 0xFFFFFF || rgb == Self.black else { return }
+        layer.shadowColor = shadow
+        layer.shadowOpacity = 0.9
+        layer.shadowRadius = 0.8
+        layer.shadowOffset = .zero
+    }
 
     static func color(_ v: Int) -> NSColor {
         NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)

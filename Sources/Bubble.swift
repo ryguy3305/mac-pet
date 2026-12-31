@@ -52,10 +52,7 @@ final class Bubble {
         var rect = CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
         layer.contents = image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
         layer.frame = view.bounds
-        layer.shadowColor = look.shadow
-        layer.shadowOpacity = 0.6
-        layer.shadowRadius = 2
-        layer.shadowOffset = .zero
+        look.addEdge(to: layer)
         layer.opacity = duration.isFinite ? 0 : 1 // stays until it is let go of
         view.layer?.addSublayer(layer)
         window.orderFrontRegardless()

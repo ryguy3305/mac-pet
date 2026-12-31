@@ -20,10 +20,7 @@ final class Puppet {
         self.size = size
         self.scale = scale
         layer.bounds = CGRect(x: 0, y: 0, width: size, height: size)
-        layer.shadowColor = look.shadow
-        layer.shadowOpacity = 0.6
-        layer.shadowRadius = 3
-        layer.shadowOffset = CGSize(width: 0, height: -1)
+        look.addEdge(to: layer)
     }
 
     func frames(_ keys: PoseKeys, count: Int) -> [Any] {
