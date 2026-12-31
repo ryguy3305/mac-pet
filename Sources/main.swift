@@ -10,7 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The blocklist or adoption window, while one is open.
     private var helper: Process?
     private lazy var missionControl = MissionControl { [weak self] open in
-        self?.perches.forEach { $0.setWeightless(open) }
+        let perches = self?.perches.shuffled() ?? []
+        for (i, perch) in perches.enumerated() { perch.setWeightless(open, lane: CGFloat(i) / CGFloat(perches.count)) }
         // Nobody pounces while floating; closing it starts the warning over.
         open ? self?.cancelWarning() : self?.evaluate()
     }

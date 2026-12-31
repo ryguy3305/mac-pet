@@ -1,6 +1,6 @@
 import AppKit
 
-// Draws the app icon and the installer's background from the pets themselves. Only needed when those change:
+// Draws the app icon, the README's banner and the installer's background from the pets themselves. Only needed when those change:
 //   swiftc Sources/{PetArt,Pet,Pose,Puppet,Options,Memory}.swift Tools/artwork.swift -parse-as-library -o build/artwork && build/artwork
 @main enum Artwork {
     static func picture(_ size: CGSize, scale: CGFloat, _ draw: () -> Void) -> NSBitmapImageRep {
@@ -74,6 +74,26 @@ import AppKit
         }
     }
 
+    /// The top of the README, with round corners, or the 2:1 card shown when the repo is linked to.
+    static func banner(_ size: CGSize, corner: CGFloat) -> NSBitmapImageRep {
+        picture(size, scale: 1) {
+            Look.paper.setFill()
+            NSBezierPath(roundedRect: NSRect(origin: .zero, size: size), xRadius: corner, yRadius: corner).fill()
+            let h = size.height, middle = size.width / 2
+            func line(_ words: String, _ points: CGFloat, y: CGFloat, _ alpha: CGFloat = 1) {
+                let text = NSAttributedString(string: words, attributes: [.font: NSFont.futura(points), .foregroundColor: Look.color(Look.black).withAlphaComponent(alpha)])
+                text.draw(at: NSPoint(x: middle - text.size().width / 2, y: y))
+            }
+            let side = h * 0.5, crew = [(Species.cat, 0xF2A154), (.dog, Look.black), (.bunny, 0xBBA7E8), (.fox, 0x9A9CA8)]
+            for (i, (species, rgb)) in crew.enumerated() {
+                let x = middle + (CGFloat(i) - 1.5) * side * 0.98 - side / 2
+                PetArt.portrait(Look(species: species, rgb: rgb), size: side).draw(in: NSRect(x: x + side * 0.02, y: h * 0.42, width: side, height: side))
+            }
+            line("Mac Pet", h * 0.17, y: h * 0.17)
+            line("Tiny pets that close your distracting tabs", h * 0.062, y: h * 0.08, 0.65)
+        }
+    }
+
     static func main() throws {
         func save(_ rep: NSBitmapImageRep, _ path: String) throws {
             try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
@@ -83,6 +103,8 @@ import AppKit
             p.waitUntilExit()
             if p.terminationStatus != 0 { exit(1) }
         }
+        try save(banner(CGSize(width: 1600, height: 640), corner: 40), "assets/banner.png")
+        try save(banner(CGSize(width: 1280, height: 640), corner: 0), "assets/social.png")
         let set = "build/AppIcon.iconset"
         try FileManager.default.createDirectory(atPath: set, withIntermediateDirectories: true)
         for side in [16, 32, 128, 256] {

@@ -1,39 +1,93 @@
-# Mac Pet
+<p align="center">
+  <img src="assets/banner.png" alt="An orange cat, a black dog, a lavender bunny and a gray fox sitting above the words Mac Pet" width="100%">
+</p>
 
-A tiny pet that lives on your Mac and closes distracting tabs. Open a site or app on your blocklist and the nearest pet hops over, holds a paw over the close button, and swats it unless you call them off.
+<p align="center">
+  <a href="../../releases/latest"><b>⬇&nbsp; Download for Mac</b></a>
+  &nbsp;·&nbsp; <a href="#install">Install</a>
+  &nbsp;·&nbsp; <a href="#questions">Questions</a>
+  &nbsp;·&nbsp; <a href="#build-it-yourself">Build it yourself</a>
+</p>
 
-![An orange cat, a black dog, a lavender bunny, an orange fox and a gray cat](assets/pets.png)
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-14%2B-F2A154?style=flat-square&labelColor=1C1C22" alt="macOS 14 or later">
+  <img src="https://img.shields.io/badge/Apple_silicon-only-BBA7E8?style=flat-square&labelColor=1C1C22" alt="Apple silicon only">
+  <img src="https://img.shields.io/badge/memory-about_11_MB-9A9CA8?style=flat-square&labelColor=1C1C22" alt="About 11 MB of memory">
+  <img src="https://img.shields.io/badge/dependencies-none-FFCF56?style=flat-square&labelColor=1C1C22" alt="No dependencies">
+</p>
 
-## Features
+Adopt a pet. It hangs out on your screen, and when you open a site or app that eats your day, it hops over and closes it for you.
 
-- **Adopt up to eight pets.** Cat, dog, bunny or fox, in five colors, each with a name.
-- **They hang out.** They groom, yawn, stretch, nap and make (silent) noises. Pick them up, swing them around or throw them. Open Mission Control and they float off in zero gravity, then drop when you close it.
-- **They keep you on task.** A countdown appears on the page first. Click it, or press ⌃Esc (you can change the shortcut), to have that tab ignored until you close it. Opening the site in a new tab brings them back.
-- **Focus mode and breaks** from the menu bar.
-- **Light.** The app is about 400 KB with no dependencies, and uses roughly 11 MB of memory with one pet. Nothing polls in the background.
+<p align="center">
+  <img src="assets/demo.gif" alt="A tab with x.com opens. An orange cat hops over to it, holds its paw above the close button while a countdown runs, swats the tab shut and hops home." width="800">
+</p>
 
-Tabs are closed in Chrome and Firefox. For blocked apps, the window's close button is pressed.
+## What they do
 
-## Build and run
+| | |
+| --- | --- |
+| 🐾 **Close distracting tabs** | The nearest pet hops over, holds a paw above the ✕, and swats it when the countdown ends. |
+| ✋ **Listen to you** | Need that tab after all? Click the countdown or press <kbd>⌃</kbd> <kbd>Esc</kbd>. That one tab is ignored until you close it. |
+| 🏠 **Move in** | Adopt up to eight: cat, dog, bunny or fox, in five colors. You pick the names. |
+| 😴 **Hang out** | They groom, stretch, yawn and nap. Pick them up, swing them around, or throw them. |
+| 🪐 **Float** | Open Mission Control and gravity switches off. Close it and they drop. |
+| ☕ **Take breaks** | Pause them for a while from the menu bar, or turn focus mode off. |
 
-Needs an Apple silicon Mac with macOS 14 or later, and Xcode or its command line tools.
+## Small on purpose
+
+- The app is under half a megabyte, with no dependencies and no web views.
+- It uses about 11 MB of memory with one pet.
+- Nothing polls in the background. It waits for macOS to say that something changed.
+- It makes no network connections and keeps no history of what you visit.
+
+## Install
+
+1. [Download **Mac Pet Installer**](../../releases/latest), open it, and drag Mac Pet into Applications.
+2. Open Mac Pet. It isn't notarized by Apple, so macOS blocks it the first time. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+3. Adopt your first pet.
+4. Allow **Mac Pet** under **Privacy & Security → Accessibility**. That is how it reads the front tab's address and presses its close button.
+
+## Questions
+
+<details>
+<summary><b>Which browsers work?</b></summary><br>
+
+Tabs are closed in Chrome and Firefox. In any app on your blocklist, the window's close button is pressed.
+</details>
+
+<details>
+<summary><b>What is blocked to begin with?</b></summary><br>
+
+Instagram, TikTok, X, Facebook, Reddit, Snapchat, YouTube, Netflix, Twitch, Hulu, Disney+ and the Steam app.
+
+Change the list any time with **Edit Blocklist…** in the menu bar.
+</details>
+
+<details>
+<summary><b>Can I change how long I get, or the shortcut?</b></summary><br>
+
+Yes, under **Customize** in the menu bar: 3, 5 or 10 seconds of warning, how long a tab is ignored for, the length of breaks, the size of your pets, and the shortcut.
+</details>
+
+<details>
+<summary><b>Does it start by itself?</b></summary><br>
+
+Only if you turn on **Launch at Login** in the menu bar.
+</details>
+
+## Build it yourself
+
+You need an Apple silicon Mac with macOS 14 or later, and Xcode or its command line tools.
 
 ```sh
 ./build.sh          # or ./build.sh test to run the tests first
 open "build/Mac Pet.app"
 ```
 
-`./build.sh dmg` also makes `build/Mac Pet Installer.dmg`, a window for dragging the app into Applications. It isn't notarized by Apple, so on another Mac the first launch is blocked until you choose **Open Anyway** in System Settings → Privacy & Security.
+`./build.sh dmg` also makes the installer. If you have no Apple Development certificate, the app is signed ad hoc, and macOS may ask for the Accessibility permission again after each build.
 
-Then allow **Mac Pet** in System Settings → Privacy & Security → Accessibility. It is used to read the front tab's address and press its close button.
-
-If you have no Apple Development certificate, the app is signed ad hoc, and macOS may ask for that permission again after each build.
-
-## Privacy
-
-Everything stays on your Mac. The app makes no network connections and keeps no history of what you visit.
-
-## How it works
+<details>
+<summary><b>How the code is laid out</b></summary><br>
 
 | File | What it does |
 | --- | --- |
@@ -46,5 +100,8 @@ Everything stays on your Mac. The app makes no network connections and keeps no 
 | `Shortcut.swift` | The key that calls a pet off, and the window to change it |
 | `Hop.swift` | The trip to the close button and back |
 | `Pet.swift`, `Pose.swift`, `PetArt.swift`, `Puppet.swift` | The pets: who they are, how they move, how they are drawn |
-| `Tools/artwork.swift` | Draws the app icon and the installer's background |
 | `AdoptWindow.swift`, `SettingsWindow.swift` | Windows, each run as a short-lived process so their memory is returned |
+| `Tools/` | Draws the icon, the banner, the installer's background and the demo film |
+
+There are no image files for the pets. They are drawn in code.
+</details>

@@ -19,6 +19,8 @@ final class Perch: NSObject {
     /// Adrift while Mission Control is open. `weightless` is what is wanted; `floating` lasts until the landing.
     private var weightless = false
     private var floating = false
+    /// From 0 to 1, and different for everyone on screen, so that no two drift alike.
+    private var lane: CGFloat = 0
     /// The middle of his canvas on screen while resting.
     private(set) var center = CGPoint.zero
     // Only while he is being carried or thrown:
@@ -241,8 +243,9 @@ final class Perch: NSObject {
 
     /// Sets the pet adrift, or lets it fall. Core Animation does all the moving, so
     /// the app itself has nothing to do in between.
-    func setWeightless(_ on: Bool) {
+    func setWeightless(_ on: Bool, lane: CGFloat = 0) {
         weightless = on
+        self.lane = lane
         if on, !floating, flight == nil, window.isVisible { drift() } else if !on, floating { drop() }
     }
 
@@ -253,32 +256,44 @@ final class Perch: NSObject {
         let layer = puppet.layer, face = facing, area = range(near: center).insetBy(dx: size * 0.3, dy: size * 0.3)
         let home = CGPoint(x: center.x - screen.minX, y: center.y - screen.minY)
 
-        // A lazy loop out toward the middle of the screen and back to where it began.
-        let toMiddle = atan2(area.midY - center.y, area.midX - center.x), turn: CGFloat = Bool.random() ? 1 : -1
-        let reach = CGFloat.random(in: 110...190)
-        var path = [home]
-        for (angle, distance) in [(-0.7, 0.8), (-0.1, 1.5), (0.6, 0.9)] as [(CGFloat, CGFloat)] {
-            let a = toMiddle + turn * angle + .random(in: -0.2...0.2)
-            let p = CGPoint(x: center.x + cos(a) * reach * distance, y: center.y + sin(a) * reach * distance)
-            path.append(CGPoint(x: min(max(p.x, area.minX), area.maxX) - screen.minX,
-                                y: min(max(p.y, area.minY), area.maxY) - screen.minY))
+        // Rises to a height of its own, then bobs and sways around there to its own rhythm.
+        // Steps of 0.38 keep pets with different lanes apart in every way at once.
+        func mixed(_ step: CGFloat) -> CGFloat { (lane + step * 0.382).truncatingRemainder(dividingBy: 1) }
+        let up: CGFloat = center.y > area.midY ? -1 : 1, phase = 2 * .pi * lane, other = CGFloat.random(in: 0...(2 * .pi))
+        let height = up * (90 + 230 * mixed(1)), bob = 40 + 45 * mixed(2), sway = CGFloat.random(in: 40...110)
+        let lap = Double(15 + 21 * mixed(3)), rise = Double(2.4 + 2.4 * mixed(4))
+        func spot(_ seconds: Double) -> CGPoint {
+            let t = CGFloat(seconds / lap) * 2 * .pi
+            let x = center.x + sway * sin(2 * t + other), y = center.y + height + bob * (sin(3 * t + phase) + 0.35 * sin(5 * t + other))
+            return CGPoint(x: min(max(x, area.minX), area.maxX) - screen.minX, y: min(max(y, area.minY), area.maxY) - screen.minY)
         }
-        path.append(home)
+        let start = layer.convertTime(CACurrentMediaTime(), from: nil) + Double(mixed(5)) * 0.5
+        let lift = CAKeyframeAnimation(keyPath: "position")
+        lift.values = (0...30).map { i in
+            let u = CGFloat(i) / 30, on = spot(Double(u - 1) * rise), eased = u * u * (3 - 2 * u)
+            return NSValue(point: CGPoint(x: home.x + (on.x - home.x) * eased, y: home.y + (on.y - home.y) * eased))
+        }
+        lift.duration = rise
+        lift.beginTime = start
         let move = CAKeyframeAnimation(keyPath: "position")
-        move.values = path.map { NSValue(point: $0) }
-        move.calculationMode = .cubicPaced
+        move.values = (0...90).map { NSValue(point: spot(Double($0) / 90 * lap)) }
+        move.duration = lap
+        move.beginTime = start + rise
+        move.repeatCount = .infinity
+        let turn: CGFloat = Bool.random() ? 1 : -1
         let tumble = CAKeyframeAnimation(keyPath: "transform")
         tumble.values = (0...24).map { NSValue(caTransform3D: Self.turned(turn * .pi * 2 * CGFloat($0) / 24, face)) }
-        let both = CAAnimationGroup()
-        both.animations = [move, tumble]
-        both.duration = .random(in: 13...18)
-        both.repeatCount = .infinity
+        tumble.duration = .random(in: 10...24)
+        tumble.beginTime = start
+        tumble.repeatCount = .infinity
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         showStage()
         layer.position = home
-        layer.add(both, forKey: "drift")
+        layer.add(lift, forKey: "lift")
+        layer.add(move, forKey: "drift")
+        layer.add(tumble, forKey: "tumble")
         CATransaction.commit()
 
         let asleep = mood == .sleep
@@ -286,7 +301,7 @@ final class Perch: NSObject {
         puppet.act([(0, puppet.pose), (1, a)], 0.5) { [weak self] in
             guard let self, self.floating, self.weightless else { return }
             let paddle = self.puppet.flipbook(self.puppet.frames([(0, a), (1, b)], count: 20))
-            paddle.duration = 1.6
+            paddle.duration = .random(in: 1.2...2.4)
             paddle.autoreverses = true
             paddle.repeatCount = .infinity
             layer.add(paddle, forKey: "paddle")
@@ -310,8 +325,7 @@ final class Perch: NSObject {
         let right = CAKeyframeAnimation(keyPath: "transform")
         right.values = (0...8).map { NSValue(caTransform3D: Self.turned(angle * (1 - CGFloat($0) / 8), face)) }
         let tuck = puppet.frames([(0, puppet.pose), (0.5, .dangle), (1, .dangle)], count: max(6, Int(duration * 30)))
-        layer.removeAnimation(forKey: "drift")
-        layer.removeAnimation(forKey: "paddle")
+        for key in ["lift", "drift", "tumble", "paddle"] { layer.removeAnimation(forKey: key) }
         puppet.play([fall, right, puppet.flipbook(tuck)], duration, endingIn: .dangle, { [weak self] in
             guard let self, self.floating else { return }
             self.endFloat()
