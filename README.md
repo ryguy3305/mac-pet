@@ -114,3 +114,7 @@ open "build/Mac Pet.app"
 
 There are no image files for the pets. They are drawn in code.
 </details>
+
+## License
+
+[MIT](LICENSE)
