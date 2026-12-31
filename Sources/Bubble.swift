@@ -1,0 +1,73 @@
+import AppKit
+import QuartzCore
+
+/// A little "meow" beside his face: one flat shape with the word cut out. Exists only while it shows.
+final class Bubble {
+    private let window: NSWindow
+
+    /// `mouth` is in screen points; `direction` is -1 to sit to its left, 1 to its right.
+    init(_ word: String, look: Look, mouth: CGPoint, direction: CGFloat, catSize: CGFloat, duration: Double) {
+        let font = NSFont.systemFont(ofSize: max(10, catSize * 0.2), weight: .bold)
+        let text = NSAttributedString(string: word, attributes: [.font: font])
+        let inner = text.size(), tip = catSize * 0.09, pad: CGFloat = 5
+        let box = CGSize(width: ceil(inner.width) + 14, height: ceil(inner.height) + 5)
+        let size = NSSize(width: box.width + tip + 2 * pad, height: box.height + 2 * pad)
+        let color = look.color
+        let image = NSImage(size: size, flipped: false) { _ in
+            let left = direction < 0
+            let rect = NSRect(x: left ? pad : pad + tip, y: pad, width: box.width, height: box.height)
+            color.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: box.height / 2, yRadius: box.height / 2).fill()
+            let edge = left ? rect.maxX : rect.minX, out: CGFloat = left ? 1 : -1
+            let tail = NSBezierPath()
+            tail.move(to: NSPoint(x: edge - out * 6, y: rect.midY + 3))
+            tail.line(to: NSPoint(x: edge + out * tip, y: rect.minY))
+            tail.line(to: NSPoint(x: edge - out * 9, y: rect.minY + 1))
+            tail.fill()
+            NSGraphicsContext.current?.cgContext.setBlendMode(.destinationOut)
+            text.draw(at: NSPoint(x: rect.midX - inner.width / 2, y: rect.midY - inner.height / 2))
+            return true
+        }
+
+        window = NSWindow(contentRect: NSRect(x: direction < 0 ? mouth.x - size.width : mouth.x, y: mouth.y - pad,
+                                              width: size.width, height: size.height),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.level = .floating
+        window.animationBehavior = .none
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        let view = NSView(frame: NSRect(origin: .zero, size: size))
+        view.wantsLayer = true
+        window.contentView = view
+
+        let layer = CALayer()
+        let scale = window.backingScaleFactor
+        var rect = CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
+        layer.contents = image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        layer.frame = view.bounds
+        layer.shadowColor = look.shadow
+        layer.shadowOpacity = 0.6
+        layer.shadowRadius = 2
+        layer.shadowOffset = .zero
+        layer.opacity = 0
+        view.layer?.addSublayer(layer)
+        window.orderFrontRegardless()
+
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 1, 1, 0]
+        fade.keyTimes = [0, NSNumber(value: 0.13 / duration), NSNumber(value: 1 - 0.26 / duration), 1]
+        let rise = CABasicAnimation(keyPath: "transform.translation.y")
+        rise.fromValue = -3
+        rise.toValue = 3
+        let both = CAAnimationGroup()
+        both.animations = [fade, rise]
+        both.duration = duration
+        layer.add(both, forKey: "show")
+    }
+
+    deinit { window.orderOut(nil) }
+}
