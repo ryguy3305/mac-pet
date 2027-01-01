@@ -28,12 +28,13 @@ Adopt a pet. It hangs out on your screen, and when you open a site or app that e
 | --- | --- |
 | 🐾 **Close distracting tabs** | The nearest pet hops over, holds a paw above the ✕, and swats it when the countdown ends. |
 | ✋ **Listen to you** | Need that tab after all? Click the countdown or press <kbd>⌃</kbd> <kbd>Esc</kbd>. That one tab is ignored until you close it. |
+| 🀄 **Teach you Chinese** | Every few minutes, and after closing a tab, a pet teaches you a word or asks you one from before. |
 | 🏠 **Keep you company** | Adopt up to eight: cat, dog, bunny or fox, in five colors. You pick the names. |
 
 ## Small on purpose
 
 - The app is under a megabyte, with no dependencies and no web views.
-- It uses about 11 MB of memory with one pet.
+- It uses about 11 MB of memory with one pet, and a megabyte or two more once it has taught you something.
 - Nothing polls in the background. It waits for macOS to say that something changed.
 - It makes no network connections and keeps no history of what you visit.
 
@@ -58,6 +59,14 @@ Tabs are closed in Safari, Chrome, Firefox, Brave and Edge. In any app on your b
 Instagram, TikTok, X, Facebook, Reddit, Snapchat, YouTube, Netflix, Twitch, Hulu, Disney+ and the Steam app.
 
 Change the list any time with **Edit Blocklist…** in the menu bar.
+</details>
+
+<details>
+<summary><b>How do the Chinese lessons work?</b></summary><br>
+
+There are 267 everyday words, the most useful first. A new one is shown with its pinyin and meaning. Click it to hear it. Later a pet asks what it means: click the question and pick an answer. Words you remember come back after longer and longer waits, from minutes to two months, and the ones you miss start over. Once you know a word a little, you are asked for the Chinese instead.
+
+Lessons come while a pet is awake, so not during breaks. Choose **Teach Me Chinese** in the menu for one right away. Under **Customize** you can change how often they come, turn them off, or keep them silent. It all works offline.
 </details>
 
 <details>
@@ -107,6 +116,7 @@ open "build/Mac Pet.app"
 | `MissionControl.swift` | Notices Mission Control opening and closing |
 | `Notice.swift` | The countdown shown before anything closes |
 | `Shortcut.swift` | The key that calls a pet off, and the window to change it |
+| `Chinese.swift` | The words, and when each one comes up again |
 | `Hop.swift` | The trip to the close button and back |
 | `Pet.swift`, `Pose.swift`, `PetArt.swift`, `Puppet.swift` | The pets: who they are, how they move, how they are drawn |
 | `AdoptWindow.swift`, `SettingsWindow.swift` | Windows, each run as a short-lived process so their memory is returned |

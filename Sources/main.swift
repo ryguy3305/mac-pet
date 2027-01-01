@@ -38,6 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var breakUntil: Date?
     private var wakeUp: Timer?
     private var lastHome: CGPoint?
+    private var lastLesson = Date()
+    /// Whether the pet on its way home has just closed something.
+    private var hasStruck = false
     /// Whether a pet is asking for the permission it needs.
     private var isAsking = false
 
@@ -133,9 +136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.hop = nil
             self.hopper = nil
             self.updateIcon()
+            let struck = self.hasStruck
+            self.hasStruck = false
             if let farewell = self.farewell { back?.say(farewell, for: 2.5) }
             self.farewell = nil
             self.evaluate()
+            // A word in place of what was closed.
+            if struck, self.hop == nil, let back, Option.lessons.value > 0 { self.teach(back) }
         }
         let shortcut = Shortcut.saved
         cancelKey = Hotkey(shortcut) { [weak self] in _ = self?.allowIfWarning() }
@@ -211,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hop?.strike { [weak self] in
             // Look again: never close something that isn't blocked.
             guard let self, self.blockedNow() == entry, let now = self.watcher.front, now.pid == app.pid else { return }
+            self.hasStruck = true
             if now.closeButton()?.press() == true { return }
             // Some apps have nothing to close, games especially. Those are put out of sight.
             if now.isBlockedApp { NSRunningApplication(processIdentifier: now.pid)?.hide() } else { now.sendCommandW() }
@@ -240,6 +248,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         t.tolerance = 2
         RunLoop.main.add(t, forMode: .common)
         wakeUp = t
+    }
+
+    // MARK: Chinese
+
+    /// Lessons ride along with the fidgets of whoever is awake, so they need no timer of their own.
+    private func teachIfTime(_ perch: Perch) -> Bool {
+        let minutes = Option.lessons.value
+        guard minutes > 0, hop == nil, Date().timeIntervalSince(lastLesson) >= Double(minutes) * 60,
+              !perches.contains(where: \.isTalking),
+              // Not to an empty chair.
+              CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < 60 else { return false }
+        return teach(perch)
+    }
+
+    /// Shows a new word, or asks for one from before. False if there is nothing to teach yet.
+    @discardableResult
+    private func teach(_ perch: Perch, eager: Bool = false) -> Bool {
+        guard perch.canTalk else { return false }
+        lastLesson = Date()
+        var progress = Chinese.progress
+        switch Chinese.next(in: Chinese.words, progress, eager: eager) {
+        case .new(let word):
+            Chinese.shown(word, in: &progress)
+            Chinese.progress = progress
+            perch.openMouth()
+            show(word, on: perch, for: 10)
+        case .question(let word, let reversed):
+            perch.openMouth()
+            perch.say(reversed ? "in Chinese?" : "what's this?", title: reversed ? word.meaning : word.hanzi, for: 20) { [weak self, weak perch] in
+                if let perch { self?.ask(word, reversed: reversed, perch) }
+            }
+        case nil: return false
+        }
+        return true
+    }
+
+    /// The word and its meaning. Clicking it reads it out.
+    private func show(_ word: Word, _ verdict: String = "", on perch: Perch, for seconds: Double) {
+        perch.say("\(verdict)\(word.pinyin) · \(word.meaning)", title: word.hanzi, for: seconds) {
+            if Option.voice.value == 1 { Chinese.speak(word) }
+        }
+    }
+
+    /// Four answers to pick from, in a menu, which is lighter than a window.
+    private func ask(_ word: Word, reversed: Bool, _ perch: Perch) {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let choices = Chinese.choices(for: word, in: Chinese.words, Chinese.progress)
+        for choice in choices {
+            let i = menu.addItem(withTitle: reversed ? "\(choice.hanzi)  \(choice.pinyin)" : choice.meaning, action: #selector(pick), keyEquivalent: "")
+            i.target = self
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "I Don't Know", action: #selector(pick), keyEquivalent: "").target = self
+        onPick = { [weak self, weak perch] index in
+            let right = choices.indices.contains(index) && choices[index] == word
+            var progress = Chinese.progress
+            Chinese.answered(word, correctly: right, in: &progress)
+            Chinese.progress = progress
+            self?.lastLesson = Date()
+            if let perch { self?.show(word, right ? "对! " : "", on: perch, for: right ? 5 : 10) }
+            if Option.voice.value == 1 { Chinese.speak(word) }
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        Memory.trimSoon()
+    }
+
+    private var onPick: (Int) -> Void = { _ in }
+    @objc private func pick(_ sender: NSMenuItem) {
+        onPick(sender.menu?.index(of: sender) ?? -1)
+        onPick = { _ in }
+    }
+
+    @objc private func teachNow(_ sender: NSMenuItem) {
+        let asked = perches.first { $0.pet.id == sender.representedObject as? String }
+        if let perch = asked ?? perches.filter(\.canTalk).randomElement() { teach(perch, eager: true) }
     }
 
     // MARK: Menu bar
@@ -311,9 +395,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let perch = self.perches.first { $0.pet.id == pet.id }
                 if self.allowIfWarning(perch) { return }
                 if perch?.plea != nil { return self.openPermissions() }
-                self.makeMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.maxY), in: view)
+                self.makeMenu(for: pet).popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.maxY), in: view)
                 Memory.trimSoon()
             })
+            perch.onIdle = { [weak self, weak perch] in perch.map { self?.teachIfTime($0) ?? false } ?? false }
             if pet.spot == nil { pet.spot = perch.center }
             perches.append(perch)
         }
@@ -381,7 +466,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
-    private func makeMenu() -> NSMenu {
+    /// `pet` is whoever was clicked, if anyone was.
+    private func makeMenu(for pet: Pet? = nil) -> NSMenu {
         let menu = NSMenu()
         forgetClosedTabs()
         for (entry, tabs) in Dictionary(grouping: allowed.filter(\.isCurrent), by: \.entry).sorted(by: { $0.key < $1.key }) {
@@ -405,6 +491,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Focus Mode", #selector(toggleFocus), on: focus)
         if focus { add(onBreak ? "End Break" : "Take a \(Option.breakLength.value)-Minute Break", #selector(toggleBreak)) }
         menu.addItem(.separator())
+        if !perches.isEmpty {
+            let learned = Chinese.progress.values.filter { $0.step >= Chinese.learnedStep }.count
+            add("Teach Me Chinese" + (learned > 0 ? " (\(learned) Learned)" : ""), #selector(teachNow))
+            menu.items.last?.representedObject = pet?.id
+            menu.addItem(.separator())
+        }
         for pet in pets {
             let i = menu.addItem(withTitle: pet.name, action: nil, keyEquivalent: "")
             i.image = PetArt.icon(.sit, size: 16, species: pet.look.species)

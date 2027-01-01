@@ -43,5 +43,33 @@ for (dx, dy) in [(40.0, 0.0), (-40, 25), (0, -60), (90, 90)] {
     let t = release(&f)
     expect(t > 0.2 && t < 3.5, "throw settles in \(t)s")
 }
+// Chinese.
+let words = Chinese.words, start = Date(timeIntervalSince1970: 1_000_000)
+expect(words.count > 250, "has words")
+expect(Set(words.map(\.hanzi)).count == words.count && Set(words.map(\.meaning)).count == words.count, "no two words or meanings are the same")
+expect(words.allSatisfy { !$0.hanzi.isEmpty && $0.hanzi.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) } }, "only hanzi")
+var known: [String: Chinese.Progress] = [:]
+expect(Chinese.next(in: words, known, now: start) == .new(words[0]), "starts at the top")
+Chinese.shown(words[0], in: &known, now: start)
+expect(Chinese.next(in: words, known, now: start) == .new(words[1]), "nothing due, so a new word")
+expect(Chinese.next(in: words, known, now: start + 200) == .question(words[0], reversed: false), "then it is asked")
+Chinese.answered(words[0], correctly: true, in: &known, now: start + 1)
+expect(known[words[0].hanzi]?.step == 1, "too soon to count")
+var clock = start
+for step in 2...9 {
+    clock = known[words[0].hanzi]!.due
+    Chinese.answered(words[0], correctly: true, in: &known, now: clock)
+    expect(known[words[0].hanzi]?.step == min(step, Chinese.waits.count - 1), "moves up to \(step)")
+}
+expect(Chinese.next(in: words, known, now: known[words[0].hanzi]!.due) == .question(words[0], reversed: true), "harder later on")
+Chinese.answered(words[0], correctly: false, in: &known, now: clock)
+expect(known[words[0].hanzi]?.step == 1, "forgotten, so it starts over")
+for w in words.prefix(Chinese.mostShaky) { Chinese.shown(w, in: &known, now: start) }
+expect(Chinese.next(in: words, known, now: start) == nil, "no more new words while many are shaky")
+expect(Chinese.next(in: words, known, now: start, eager: true) != nil, "unless asked")
+for w in words {
+    let c = Chinese.choices(for: w, in: words, known)
+    expect(c.count == 4 && Set(c.map(\.meaning)).count == 4 && c.contains(w), "four different answers")
+}
 print(failed == 0 ? "all passed" : "\(failed) failed")
 exit(failed == 0 ? 0 : 1)
