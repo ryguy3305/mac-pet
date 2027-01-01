@@ -6,16 +6,10 @@ import QuartzCore
 final class Bubble {
     private let window: NSPanel
 
-    /// `mouth` is in screen points; `direction` is -1 to sit to its left, 1 to its right. `title` goes above, larger.
-    init(_ word: String, title: String? = nil, look: Look, mouth: CGPoint, direction: CGFloat, catSize: CGFloat, duration: Double, onClick: (() -> Void)? = nil) {
+    /// `mouth` is in screen points; `direction` is -1 to sit to its left, 1 to its right.
+    init(_ word: String, look: Look, mouth: CGPoint, direction: CGFloat, catSize: CGFloat, duration: Double, onClick: (() -> Void)? = nil) {
         let font = NSFont.systemFont(ofSize: max(10, catSize * 0.2), weight: .bold)
-        let middle = NSMutableParagraphStyle()
-        middle.alignment = .center
-        let text = NSMutableAttributedString(string: word, attributes: [.font: font, .paragraphStyle: middle])
-        if let title {
-            text.insert(NSAttributedString(string: title + "\n", attributes: [
-                .font: NSFont.systemFont(ofSize: max(20, catSize * 0.44), weight: .bold), .paragraphStyle: middle]), at: 0)
-        }
+        let text = NSAttributedString(string: word, attributes: [.font: font])
         let inner = text.size(), tip = catSize * 0.09, pad: CGFloat = 5
         let box = CGSize(width: ceil(inner.width) + 14, height: ceil(inner.height) + 5)
         let size = NSSize(width: box.width + tip + 2 * pad, height: box.height + 2 * pad)
@@ -24,16 +18,15 @@ final class Bubble {
             let left = direction < 0
             let rect = NSRect(x: left ? pad : pad + tip, y: pad, width: box.width, height: box.height)
             color.setFill()
-            let round = min(box.height / 2, 14)
-            NSBezierPath(roundedRect: rect, xRadius: round, yRadius: round).fill()
+            NSBezierPath(roundedRect: rect, xRadius: box.height / 2, yRadius: box.height / 2).fill()
             let edge = left ? rect.maxX : rect.minX, out: CGFloat = left ? 1 : -1
             let tail = NSBezierPath()
-            tail.move(to: NSPoint(x: edge - out * 6, y: min(rect.midY, rect.minY + 11) + 3))
+            tail.move(to: NSPoint(x: edge - out * 6, y: rect.midY + 3))
             tail.line(to: NSPoint(x: edge + out * tip, y: rect.minY))
             tail.line(to: NSPoint(x: edge - out * 9, y: rect.minY + 1))
             tail.fill()
             NSGraphicsContext.current?.cgContext.setBlendMode(.destinationOut)
-            text.draw(in: NSRect(x: rect.midX - ceil(inner.width) / 2, y: rect.midY - inner.height / 2, width: ceil(inner.width), height: inner.height))
+            text.draw(at: NSPoint(x: rect.midX - inner.width / 2, y: rect.midY - inner.height / 2))
             return true
         }
 

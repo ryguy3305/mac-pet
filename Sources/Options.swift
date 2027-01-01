@@ -8,7 +8,6 @@ struct Option {
 
     /// The saved value, or the standard one if nothing valid is saved.
     var value: Int {
-        guard UserDefaults.standard.object(forKey: key) != nil else { return standard }
         let saved = UserDefaults.standard.integer(forKey: key)
         return choices.contains { $0.value == saved } ? saved : standard
     }
@@ -25,11 +24,5 @@ struct Option {
     static let breakLength = Option(title: "Break Length", key: "breakMinutes", choices: [
         ("5 Minutes", 5), ("15 Minutes", 15), ("30 Minutes", 30),
     ], standard: 15)
-    static let lessons = Option(title: "Chinese Lessons", key: "lessonMinutes", choices: [
-        ("Off", 0), ("Every 5 Minutes", 5), ("Every 15 Minutes", 15), ("Every 30 Minutes", 30),
-    ], standard: 5)
-    static let voice = Option(title: "Say Chinese Aloud", key: "lessonVoice", choices: [
-        ("When I Click", 1), ("Never", 0),
-    ], standard: 1)
-    static let all = [size, warning, allowance, breakLength, lessons, voice]
+    static let all = [size, warning, allowance, breakLength]
 }

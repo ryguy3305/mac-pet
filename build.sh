@@ -5,7 +5,7 @@ jobs=()
 cd "${0:A:h}"
 mkdir -p build
 if [[ $1 == test || $1 == dmg ]]; then
-  swiftc Sources/Blocklist.swift Sources/Flight.swift Sources/Chinese.swift Tests/main.swift -o build/tests
+  swiftc Sources/Blocklist.swift Sources/Flight.swift Tests/main.swift -o build/tests
   build/tests; rm build/tests
 fi
 app="build/Mac Pet.app"

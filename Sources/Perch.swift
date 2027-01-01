@@ -19,8 +19,6 @@ final class Perch: NSObject {
     /// Said for as long as it is set, whenever he is at rest. Clicking the words or the pet does `onClick`.
     var plea: String? { didSet { if plea != oldValue { bubble = nil; beg() } } }
     private var onPlea = {}
-    /// Asked before each fidget: true if there was something better to do.
-    var onIdle: () -> Bool = { false }
     /// Adrift while Mission Control is open. `weightless` is what is wanted; `floating` lasts until the landing.
     private var weightless = false
     private var floating = false
@@ -387,16 +385,13 @@ final class Perch: NSObject {
         fidget = t
     }
 
-    var canTalk: Bool { window.isVisible && flight == nil && !floating }
-    var isTalking: Bool { bubble != nil }
-
-    /// Shows a speech bubble beside his face. `title` goes above the words, larger.
-    func say(_ words: String, title: String? = nil, for duration: Double, onClick: (() -> Void)? = nil) {
-        guard canTalk else { return }
+    /// Shows a speech bubble beside his face.
+    func say(_ words: String, for duration: Double) {
+        guard window.isVisible, flight == nil, !floating else { return }
         let head = puppet.pose.head
-        let new = Bubble(words, title: title, look: pet.look, mouth: CGPoint(x: center.x + facing * (head.x - 71) / 100 * size,
+        let new = Bubble(words, look: pet.look, mouth: CGPoint(x: center.x + facing * (head.x - 71) / 100 * size,
                                                y: center.y + (head.y - 50) / 100 * size),
-                         direction: -facing, catSize: size, duration: duration, onClick: onClick ?? (duration.isFinite ? nil : onPlea))
+                         direction: -facing, catSize: size, duration: duration, onClick: duration.isFinite ? nil : onPlea)
         bubble = new
         guard duration.isFinite else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self, weak new] in
@@ -409,7 +404,6 @@ final class Perch: NSObject {
     enum Fidget: CaseIterable { case blink, tail, look, groom, meow, yawn, stretch, shift }
 
     private func fidgetNow() {
-        if isTalking || onIdle() { return }
         // Bigger routines come up less often than small movements.
         let picks: [Fidget] = [.blink, .blink, .tail, .tail, .look, .look, .groom, .groom, .groom, .meow, .meow, .yawn, .stretch, .shift]
         perform(picks.randomElement()!)
@@ -437,7 +431,8 @@ final class Perch: NSObject {
                 Clip(keys: [(0, .rub), (0.4, .lick), (1, .sit)], duration: 0.6),
             ])
         case .meow:
-            openMouth()
+            let open = rest.meowing
+            puppet.act([Clip(keys: [(0, rest), (0.15, open), (0.6, open), (0.8, rest), (1, rest)], duration: 1)])
             say(pet.look.species.noises.randomElement()!, for: 1.3)
         case .yawn:
             let wide = rest.yawning
@@ -448,13 +443,6 @@ final class Perch: NSObject {
             resting = rest.head.y > 40 ? .loaf : .sit
             puppet.act([Clip(keys: [(0, rest), (1, resting)], duration: 0.5)])
         }
-    }
-
-    /// Not while asleep: he would be left sitting up.
-    func openMouth() {
-        guard mood != .sleep else { return }
-        let rest = resting, open = rest.meowing
-        puppet.act([Clip(keys: [(0, rest), (0.15, open), (0.6, open), (0.8, rest), (1, rest)], duration: 1)])
     }
 
     deinit {
